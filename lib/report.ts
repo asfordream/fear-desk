@@ -19,7 +19,6 @@ export function summarize(stocks:ReportStock[],tradeDate:string,previousDate:str
   stale:stocks.filter(s=>s.latest?.date!==tradeDate).map(s=>s.symbol),failed:stocks.filter(s=>s.status!=='ready'||s.earningsInfo?.calculationPending).map(s=>s.symbol)};
 }
 export type ReportSnapshot={id:string;tradeDate:string;previousDate:string|null;generatedAt:string;version:string;watchlistHash:string;stocks:ReportStock[];summary:ReturnType<typeof summarize>};
-const signed=(n:number|null)=>n===null?'—':`${n>0?'+':''}${n.toFixed(0)}`;
 export function stockDelta(s:ReportStock){return s.latest?.score!=null&&s.previous?.score!=null&&s.latest.version===s.previous.version?s.latest.score-s.previous.score:null;}
 export function contributionReasons(s:ReportStock){if(stockDelta(s)===null)return '缺少同版本前一交易日';return GROUPS.map((g,i)=>({name:g.name,value:(s.latest!.groups[i]!-s.previous!.groups[i]!)*g.weight})).filter(x=>Number.isFinite(x.value)&&Math.abs(x.value)>.05).sort((a,b)=>Math.abs(b.value)-Math.abs(a.value)).slice(0,2).map(x=>`${x.name} ${x.value>0?'+':''}${x.value.toFixed(1)}`).join(' / ')||'因子变化较小';}
 export function publicBase(value:string|undefined){if(!value)return null;try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/'||!u.hostname.includes('.')||/^(localhost|127\.|0\.|192\.168\.|10\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname)||/\.(local|internal|test)$/.test(u.hostname))return null;return u.origin;}catch{return null;}}

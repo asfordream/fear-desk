@@ -40,10 +40,10 @@ export function parseOfficial(html:string,url:string,from:string):EarningsCandid
  const candidates:EarningsCandidate[]=[];
  // JSON-LD must describe an earnings event, not an article's publication date.
  for(const m of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
-  try{const visit=(x:any)=>{if(Array.isArray(x)){x.forEach(visit);return;}if(!x||typeof x!=='object')return;
-   if((x['@type']==='Event'||Array.isArray(x['@type'])&&x['@type'].includes('Event'))&&/earnings|financial results/i.test(x.name??'')){
-    const day=String(x.startDate??'').slice(0,10);if(validDate(day)&&upcoming(day,from))candidates.push({date:day,endDate:null,status:'confirmed',timing:timing(x.description??''),source:'公司官方公告',sourceUrl:url});
-   }if(x['@graph'])visit(x['@graph']);};visit(JSON.parse(m[1]));}catch{/* malformed structured data is ignored */}
+  try{const visit=(x:unknown)=>{if(Array.isArray(x)){x.forEach(visit);return;}if(!x||typeof x!=='object')return;const obj=x as Record<string,unknown>;
+   if((obj['@type']==='Event'||Array.isArray(obj['@type'])&&obj['@type'].includes('Event'))&&/earnings|financial results/i.test(String(obj.name??''))){
+    const day=String(obj.startDate??'').slice(0,10);if(validDate(day)&&upcoming(day,from))candidates.push({date:day,endDate:null,status:'confirmed',timing:timing(String(obj.description??'')),source:'公司官方公告',sourceUrl:url});
+   }if(obj['@graph'])visit(obj['@graph']);};visit(JSON.parse(m[1]));}catch{/* malformed structured data is ignored */}
  }
  // RSS is split by item so unrelated articles cannot supply a date.
  const items=[...html.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(m=>m[1]);
