@@ -1,6 +1,7 @@
-export const APP_VERSION='0.3.9';
-export const DEVELOPMENT_RELEASE={version:APP_VERSION,status:'released',title:'观察池整体恐慌值走势',limits:['历史基于已保存的完整收盘日报。']} as const;
+export const APP_VERSION='0.3.10';
+export const DEVELOPMENT_RELEASE={version:APP_VERSION,status:'released',title:'解绑 GPT 登录、行情限流兜底与飞书多机器人管理',limits:['云端部署时需通过环境变量 NEXT_PUBLIC_ENABLE_REVIEW=false 隐藏复盘总览入口。']} as const;
 export const RELEASES=[
+ {version:'0.3.10',date:'2026-12-01',title:'解绑 GPT 登录、行情限流兜底与飞书多机器人管理',changes:['移除 ChatGPT 登录强依赖，实现本机免登录直接访问，保留跨站写入校验。','复盘总览入口支持通过 NEXT_PUBLIC_ENABLE_REVIEW 环境变量按环境开关（本机默认开启，云端可关闭），并优化 Python 核算服务异常时的降级提示。','Yahoo Finance 行情接口增加 429/5xx 指数退避重试，并在限流时自动降级到 Stooq 备用日线数据源。','收盘日报新增飞书多机器人数据库持久化管理与推送总开关，支持网页端新增、启停、删除机器人及直接手动推送。'],limits:['Stooq 备用源仅用于日线兜底；云端部署需按需配置独立鉴权。']},
  {version:'0.3.9',date:'2026-11-24',title:'本地收盘日报改为中午12点',changes:['本地收盘日报在北京时间周一至周六中午12点自动生成并推送。'],limits:['定时送达以实际飞书回执为准。']},
  {version:'0.3.8',date:'2026-11-24',title:'本地收盘日报改为早上9点',changes:['本地收盘日报改在北京时间周一至周六早上9点自动生成并推送。'],limits:['首次9点自动送达需核对实际飞书回执。']},
  {version:'0.3.7',date:'2026-11-24',title:'日报涨跌事件按日期排序',changes:['网页和本地飞书日报的个股第二行，按大涨和大跌的触发日期从新到旧排列。两种事件仍各自计数。'],limits:[]},

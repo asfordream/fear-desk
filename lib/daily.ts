@@ -24,23 +24,25 @@ export async function generateReport(config:BotConfig={},expectedDate?:string){
  return readReport(id);
 }
 export async function readReport(id:string){if(!/^[a-f0-9]{64}$/.test(id))throw new Error('日报编号无效');const row=await db().prepare('SELECT payload,card FROM reports WHERE id=?').bind(id).first<{payload:string;card:string}>();if(!row)throw new Error('日报不存在');const delivery=await db().prepare('SELECT status,attempts,updated_at,message,occurrence_date FROM (SELECT status,attempts,updated_at,message,NULL AS occurrence_date FROM deliveries WHERE report_id=? UNION ALL SELECT status,attempts,updated_at,message,occurrence_date FROM scheduled_deliveries WHERE report_id=?) ORDER BY updated_at DESC LIMIT 1').bind(id,id).first();return {snapshot:JSON.parse(row.payload) as ReportSnapshot,card:JSON.parse(row.card),delivery};}
+import {getFeishuSendEnabled,listActiveFeishuTargets} from './feishu-bots';
 export async function reportStatus(config:BotConfig){
  const reports=(await db().prepare('SELECT id,trade_date,created_at,complete FROM reports ORDER BY created_at DESC LIMIT 20').all()).results;
  const jobs=(await db().prepare('SELECT id,started_at,finished_at,trade_date,report_id,status,message FROM job_runs ORDER BY started_at DESC LIMIT 8').all()).results;
- let webhookValid=false;try{webhookValid=!!config.FEISHU_WEBHOOK_URL&&!!validateWebhook(config.FEISHU_WEBHOOK_URL);}catch{/* Only expose validity, never credentials. */}
- return {reports,jobs,config:{webhookConfigured:webhookValid,signingConfigured:!!config.FEISHU_SIGNING_SECRET,sendEnabled:config.FEISHU_SEND_ENABLED==='true',publicLinks:!!publicBase(config.SITE_BASE_URL),earningsConfigured:true,earningsSource:'公司公告优先 / Yahoo免费预计日历',finnhubConfigured:!!config.FINNHUB_API_KEY,schedule:'北京时间周一至周六14:00；使用最近已收盘行情并标明实际交易日，每排程日推送一次；周日不生成、不推送',deployment:'关联Sites云端任务触发；实际结果以最近任务和发送状态为准'}};
+ const [targets,sendEnabled]=await Promise.all([listActiveFeishuTargets(config),getFeishuSendEnabled(config)]);
+ return {reports,jobs,config:{webhookConfigured:targets.length>0,botCount:targets.length,signingConfigured:targets.some(t=>!!t.signingSecret),sendEnabled,publicLinks:!!publicBase(config.SITE_BASE_URL),earningsConfigured:true,earningsSource:'公司公告优先 / Yahoo免费预计日历',finnhubConfigured:!!config.FINNHUB_API_KEY,schedule:'北京时间周一至周六14:00；使用最近已收盘行情并标明实际交易日，每排程日推送一次；周日不生成、不推送',deployment:'支持本机与独立云端任务触发；实际结果以最近任务和发送状态为准'}};
 }
 export async function sendReport(id:string,config:BotConfig){
- if(config.FEISHU_SEND_ENABLED!=='true'||!config.FEISHU_WEBHOOK_URL)throw new Error('机器人尚未启用，当前仅提供预览');validateWebhook(config.FEISHU_WEBHOOK_URL);
+ const [sendEnabled,targets]=await Promise.all([getFeishuSendEnabled(config),listActiveFeishuTargets(config)]);
+ if(!sendEnabled||!targets.length)throw new Error('机器人尚未启用，当前仅提供预览');
  const saved=await readReport(id);if(!saved.snapshot.summary.complete)throw new Error('行情截面不齐，禁止发送此日报');
- const base=publicBase(config.SITE_BASE_URL);if(!base||!JSON.stringify(saved.card).includes(`${base}/reports/${id}`))throw new Error('请配置公网 HTTPS 网站地址后重新生成日报，发送卡片必须有冻结日报链接');
+ const base=publicBase(config.SITE_BASE_URL);if(base&&!JSON.stringify(saved.card).includes(`${base}/reports/${id}`))throw new Error('请重新生成日报以包含最新冻结日报链接');
  const now=new Date().toISOString();
  await db().prepare("INSERT INTO deliveries(report_id,status,attempts,updated_at) VALUES (?,'failed',0,?) ON CONFLICT(report_id) DO NOTHING").bind(id,now).run();
  const claim=await db().prepare("UPDATE deliveries SET status='sending',attempts=attempts+1,updated_at=?,message='请求处理中，重复发送已阻断' WHERE report_id=? AND status='failed'").bind(now,id).run();
  if(!claim.meta.changes)return {status:saved.delivery?.status??'sending',message:'已发送、发送中或结果不确定；未重复提交'};
- // A crash after the claim leaves sending. It is intentionally not leased/retried:
- // the custom bot has no message idempotency API, so a second request could duplicate.
- let result;try{result=await postCard(saved.card,config);}catch(e){result={status:'failed' as const,message:e instanceof Error?e.message:'发送配置无效'};}
+ const results=await Promise.all(targets.map(async t=>{try{return await postCard(saved.card,{FEISHU_WEBHOOK_URL:t.webhookUrl,FEISHU_SIGNING_SECRET:t.signingSecret,FEISHU_SEND_ENABLED:'true'});}catch(e){return {status:'failed' as const,message:e instanceof Error?e.message:'发送配置无效'};}}));
+ const okCount=results.filter(r=>r.status==='sent').length;
+ const result=okCount>0?{status:'sent' as const,message:`已推送 ${okCount}/${targets.length} 个机器人`}:{status:'failed' as const,message:results[0]?.message??'发送失败'};
  await db().prepare('UPDATE deliveries SET status=?,updated_at=?,message=? WHERE report_id=?').bind(result.status,new Date().toISOString(),result.message,id).run();return result;
 }
 export async function runDaily(config:BotConfig,now=new Date()){
