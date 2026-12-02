@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, ChevronUp } from "lucide-react";
 import {
   OptionAdvisor,
   type AdvisorDraftPayload,
@@ -16,6 +16,7 @@ export default function AdvisorDesk() {
   const [initialSymbol, setInitialSymbol] = useState("NVDA");
   const [watchRules, setWatchRules] = useState<WatchRuleItem[]>([]);
   const [error, setError] = useState("");
+  const [showGuide, setShowGuide] = useState(false);
   const [savedBanner, setSavedBanner] = useState<{
     caseId: string;
     space: "live" | "demo";
@@ -219,6 +220,24 @@ export default function AdvisorDesk() {
             </p>
           </div>
           <div className="review-actions flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              aria-expanded={showGuide}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50"
+            >
+              {showGuide ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  收起使用说明
+                </>
+              ) : (
+                <>
+                  <BookOpen className="h-3.5 w-3.5" />
+                  使用说明
+                </>
+              )}
+            </button>
             <select
               aria-label="写入空间"
               disabled={busy}
@@ -238,6 +257,67 @@ export default function AdvisorDesk() {
             </a>
           </div>
         </div>
+
+        {showGuide && (
+          <section
+            aria-label="开仓决策使用说明"
+            className="mb-5 rounded-lg border border-blue-200 bg-blue-50/60 p-4 text-xs leading-relaxed text-gray-700 dark:border-blue-800/80 dark:bg-blue-950/30 dark:text-gray-200"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-blue-900 dark:text-blue-200">
+                📖 开仓决策 4 步实战指南（盘前/下单前 2 分钟自检，遵循《S1 期权进阶课》）
+              </div>
+              <span className="text-[11px] text-blue-700 dark:text-blue-300">
+                先过滤不该做的单，再把该做的单锁进档案留给平仓复盘
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-lg border border-blue-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-800/90">
+                <div className="mb-1 font-semibold text-gray-900 dark:text-white">
+                  ① 信号定位与前置三闸门（决定“能不能做”）
+                </div>
+                <ul className="list-disc space-y-1 pl-4 text-gray-600 dark:text-gray-300">
+                  <li>点「击球区快捷选股」、下拉 47 只观察池或手输代码点「读取信号」。</li>
+                  <li>重点看 <strong>恐慌分（≥75 击球区）</strong> 与 <strong>近期财报日</strong>。</li>
+                  <li>核对 4 项闸门（流动性、IV 可读、到期前无财报、亏得起/能讲清）；<strong>任意一项不满足请取消勾选，系统将自动拦截为「不交易」</strong>。</li>
+                </ul>
+              </div>
+
+              <div className="rounded-lg border border-blue-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-800/90">
+                <div className="mb-1 font-semibold text-gray-900 dark:text-white">
+                  ② 期权策略决策树（决定“用什么策略”）
+                </div>
+                <ul className="list-disc space-y-1 pl-4 text-gray-600 dark:text-gray-300">
+                  <li>依次选择 <strong>Q1 是否有正股底仓</strong> 与 <strong>Q2 方向与左右侧标尺</strong>。</li>
+                  <li>右侧企稳无正股 → <strong>Bull Put Spread（牛差主力）</strong>；愿接货 → <strong>CSP / Wheel 轮子</strong>；左侧恐慌 → <strong>正股分批 DCA</strong>；有正股 → <strong>Covered Call</strong>。</li>
+                  <li>开仓前务必核对卡片右下角红色框的 <strong>红线与禁区</strong>。</li>
+                </ul>
+              </div>
+
+              <div className="rounded-lg border border-blue-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-800/90">
+                <div className="mb-1 font-semibold text-gray-900 dark:text-white">
+                  ③ 价差盈亏比五格计算卡（决定“划不划算”）
+                </div>
+                <ul className="list-disc space-y-1 pl-4 text-gray-600 dark:text-gray-300">
+                  <li>照着富途期权链填入：卖腿/买腿行权价、净权利金、张数、到期天数（DTE）。</li>
+                  <li>自动测算最大亏损（建议单笔 ≤ 账户 1%–2%）、盈亏平衡安全垫、ROC 与保本胜率。</li>
+                  <li><strong>50%–65% 为健康甜蜜带</strong>；触发 <strong>≥75% 禁区</strong>（赢小亏大赌命单）请果断换组合或放弃。</li>
+                </ul>
+              </div>
+
+              <div className="rounded-lg border border-blue-100 bg-white p-3 dark:border-gray-700 dark:bg-gray-800/90">
+                <div className="mb-1 font-semibold text-gray-900 dark:text-white">
+                  ④ 联动规则检查 &amp; 开仓立案（留存证据）
+                </div>
+                <ul className="list-disc space-y-1 pl-4 text-gray-600 dark:text-gray-300">
+                  <li>逐条勾选左侧「交易规则（/rules）」里的启用规则，避免情绪化下单。</li>
+                  <li>填写开仓理由与止盈/止损计划（五格算账与已勾规则会自动附带进理由）。</li>
+                  <li>点「保存开仓档案」定格当时信号快照；以后平仓时到 <strong>复盘总览</strong> 同步富途成交，一一对照复盘并一键提炼新规则回写 `/rules`。</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        )}
 
         {error && (
           <div className="review-error" role="alert">
