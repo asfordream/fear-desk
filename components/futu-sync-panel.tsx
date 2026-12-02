@@ -12,11 +12,32 @@ interface BrokerDoctor {
 }
 
 interface BrokerAccount {
+  account?: string;
   account_key?: string;
   acc_id?: string | number;
+  environment?: string;
   trd_env?: string;
+  status?: string;
+  tail?: string;
+  type?: string;
+  firm?: string;
+  markets?: string[];
   trdmarket_auth?: string[];
   label?: string;
+}
+
+function accountKey(a: BrokerAccount): string {
+  return String(a.account || a.account_key || a.acc_id || "");
+}
+
+function formatAccountLabel(a: BrokerAccount): string {
+  const key = accountKey(a);
+  if (a.label) return a.label;
+  const env = (a.environment || a.trd_env || "REAL") === "REAL" ? "实盘" : "模拟盘";
+  const tail = a.tail && a.tail !== "N/A" ? `尾号 ${a.tail}` : key.slice(0, 12);
+  const status = a.status === "DISABLED" ? " · 已停用" : a.status === "ACTIVE" ? " · 活跃" : "";
+  const typ = a.type ? ` ${a.type}` : "";
+  return `${tail}（${env}${typ}${status}）`;
 }
 
 export function FutuSyncPanel({
@@ -77,11 +98,19 @@ export function FutuSyncPanel({
       };
       if (!r.ok) throw new Error(b.error?.message || "读取富途账户失败");
       const list = b.data?.accounts ?? [];
-      setAccounts(list);
-      if (list.length > 0) {
-        const firstKey = String(list[0].account_key || list[0].acc_id || "");
+      const sorted = [...list].sort((a, b) => {
+        const score = (x: BrokerAccount) =>
+          ((x.environment || x.trd_env) === "REAL" ? 2 : 0) +
+          (x.status === "ACTIVE" ? 1 : 0);
+        return score(b) - score(a);
+      });
+      setAccounts(sorted);
+      if (sorted.length > 0) {
+        const firstKey = accountKey(sorted[0]);
         setSelectedAcc(firstKey);
-        setMsg(`已只读获取 ${list.length} 个富途账户，可直接拉取 ${month} 成交。`);
+        setMsg(
+          `已只读获取 ${sorted.length} 个富途账户，已默认选中 ${formatAccountLabel(sorted[0])}，现在可点击右侧蓝色按钮拉取 ${month} 成交。`
+        );
       } else {
         setMsg("未在当前市场检测到实盘账户，请确认 OpenD 已登录并开通市场权限。");
       }
@@ -235,10 +264,10 @@ export function FutuSyncPanel({
               className="mt-1 h-11 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             >
               {accounts.map((a, idx) => {
-                const key = String(a.account_key || a.acc_id || idx);
+                const key = accountKey(a) || String(idx);
                 return (
                   <option key={key} value={key}>
-                    {a.label || key} ({a.trd_env || "REAL"})
+                    {formatAccountLabel(a)}
                   </option>
                 );
               })}
