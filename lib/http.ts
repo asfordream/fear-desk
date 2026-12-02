@@ -1,13 +1,22 @@
+import {env} from 'cloudflare:workers';
+
+function workerEnv(key:string){
+  const bag=env as unknown as Record<string,string|undefined>|undefined;
+  return (bag?.[key]??process.env[key]??'').trim();
+}
+export function hasCloudAdminConfigured(){
+  return Boolean(workerEnv('CLOUD_ADMIN_TOKEN'));
+}
 export function isCloudAdmin(req:Request){
-  const adminExpected=process.env.CLOUD_ADMIN_TOKEN||'';
-  const adminProvided=req.headers.get('x-cloud-admin-token')||'';
+  const adminExpected=workerEnv('CLOUD_ADMIN_TOKEN');
+  const adminProvided=(req.headers.get('x-cloud-admin-token')||'').trim();
   return Boolean(adminExpected&&adminProvided===adminExpected);
 }
 export async function access(req:Request){
   if(req.method!=='GET'){
     if(process.env.NEXT_PUBLIC_RUNTIME_ENV==='cloud'){
-      const expected=process.env.CLOUD_CRON_TOKEN||'';
-      const provided=req.headers.get('x-cloud-cron-token')||'';
+      const expected=workerEnv('CLOUD_CRON_TOKEN');
+      const provided=(req.headers.get('x-cloud-cron-token')||'').trim();
       if((expected&&provided===expected)||isCloudAdmin(req))return;
       const err=new Error('云端只读看板模式，禁止外部写入操作') as Error&{status?:number};
       err.status=403;

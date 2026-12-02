@@ -66,25 +66,32 @@ const serverEnv = {
   CLOUD_CRON_TOKEN: cronToken,
 };
 
+const wranglerArgs = [
+  '--import',
+  './scripts/sites-env.mjs',
+  './node_modules/wrangler/bin/wrangler.js',
+  'dev',
+  '--config',
+  'dist/server/wrangler.json',
+  '--local',
+  '--persist-to',
+  '.wrangler/state',
+  '--ip',
+  '127.0.0.1',
+  '--port',
+  String(port),
+  '--inspector-port',
+  '0',
+  '--var',
+  `CLOUD_CRON_TOKEN:${cronToken}`,
+];
+if (process.env.CLOUD_ADMIN_TOKEN) {
+  wranglerArgs.push('--var', `CLOUD_ADMIN_TOKEN:${process.env.CLOUD_ADMIN_TOKEN}`);
+}
+
 const web = spawn(
   process.execPath,
-  [
-    '--import',
-    './scripts/sites-env.mjs',
-    './node_modules/wrangler/bin/wrangler.js',
-    'dev',
-    '--config',
-    'dist/server/wrangler.json',
-    '--local',
-    '--persist-to',
-    '.wrangler/state',
-    '--ip',
-    '127.0.0.1',
-    '--port',
-    String(port),
-    '--inspector-port',
-    '0',
-  ],
+  wranglerArgs,
   { cwd: root, env: serverEnv, stdio: 'inherit' }
 );
 
