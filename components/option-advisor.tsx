@@ -165,7 +165,10 @@ export function OptionAdvisor({
       void fetchSignal(initialSymbol || "NVDA");
       void fetch("/api/desk")
         .then((r) => r.json())
-        .then((b: { data?: Array<{ symbol: string; name?: string; latest?: { score?: number | null } }> }) => {
+        .then((raw) => {
+          const b = raw as {
+            data?: Array<{ symbol: string; name?: string; latest?: { score?: number | null } }>;
+          };
           const rows = (b.data ?? [])
             .map((x) => ({
               symbol: x.symbol,
