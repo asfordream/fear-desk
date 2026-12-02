@@ -70,6 +70,7 @@ export interface AdvisorDraftPayload {
   branchLabel: string;
   checkedWatchRuleIds: string[];
   spreadSummary?: string;
+  aiFeedback?: string;
   signalSnapshot?: StockSignalPreview | null;
 }
 
@@ -129,6 +130,7 @@ export function OptionAdvisor({
   const [submitError, setSubmitError] = useState("");
   const [aiPrompt, setAiPrompt] = useState("");
   const [copiedAi, setCopiedAi] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState("");
 
   const fetchSignal = useCallback(async (rawSym: string) => {
     const clean = rawSym.trim().toUpperCase();
@@ -355,10 +357,12 @@ export function OptionAdvisor({
       branchLabel: decision.branchLabel,
       checkedWatchRuleIds: checkedRuleIds,
       spreadSummary,
+      aiFeedback: aiFeedback.trim() || undefined,
       signalSnapshot: stock,
     });
     setThesis("");
     setCustomExit("");
+    setAiFeedback("");
   };
 
   const earnDate = stock?.earningsInfo?.date ?? stock?.eventDate ?? null;
@@ -1028,6 +1032,18 @@ export function OptionAdvisor({
             <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded border border-indigo-200/70 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
               {aiPrompt}
             </pre>
+            <div className="mt-3">
+              <label className="block text-xs font-medium text-indigo-900 dark:text-indigo-200">
+                粘贴 AI 挑刺结论（可选，点击上方「保存开仓档案」时自动随本笔档案一起定格留证）
+                <textarea
+                  rows={3}
+                  value={aiFeedback}
+                  onChange={(e) => setAiFeedback(e.target.value)}
+                  placeholder="把 Gemini / Antigravity 提醒的风险点粘在这里，未来平仓复盘时同屏对照..."
+                  className="mt-1 w-full rounded-lg border border-indigo-200 bg-white p-2.5 text-xs text-gray-900 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                />
+              </label>
+            </div>
           </div>
         )}
       </section>

@@ -176,6 +176,9 @@ export default function AdvisorDesk() {
             : "") +
           (checkedNames.length
             ? `\n【已核对规则(${checkedNames.length})】${checkedNames.join("；")}`
+            : "") +
+          (payload.aiFeedback
+            ? `\n【AI 开仓前挑刺】${payload.aiFeedback}`
             : ""),
         expectation: payload.expectation,
         holding_period: payload.holdingPeriod,

@@ -11,7 +11,10 @@ import {
   Copy,
   ExternalLink,
   MessageSquareText,
+  PlusCircle,
+  Save,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import type { MonthlyDiagnosis, SymbolMonthlyRow } from "@/lib/monthly-review";
 import { buildMonthlyAiPrompt, copyTextToClipboard } from "@/lib/ai-prompts";
@@ -52,12 +55,37 @@ const fmtAmt = (v: string | null | undefined, c = "USD") =>
 type AssetFilter = "all" | "option" | "stock";
 type SortKey = "fills" | "turnover" | "fee" | "pnl";
 
+interface AiNoteItem {
+  id: string;
+  month: string;
+  source: string;
+  content: string;
+  created_at: string;
+}
+
+const fmtBeijing = (iso: string) => {
+  try {
+    return new Date(iso).toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour12: false,
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+};
+
 export function MonthlyDiagnosisPanel({
   space,
   month,
+  csrf,
   availableMonths,
   onSelectMonth,
   onGenerateReport,
+  onPromoteRule,
   hasReport,
   busy,
   loading,
@@ -66,9 +94,11 @@ export function MonthlyDiagnosisPanel({
 }: {
   space: "demo" | "live";
   month: string;
+  csrf: string;
   availableMonths: MonthOption[];
   onSelectMonth: (m: string) => void;
   onGenerateReport?: () => void;
+  onPromoteRule?: (title: string, text: string) => Promise<void>;
   hasReport?: boolean;
   busy?: boolean;
   loading?: boolean;
@@ -82,6 +112,14 @@ export function MonthlyDiagnosisPanel({
   const [savedKey, setSavedKey] = useState<string>("");
   const [aiPrompt, setAiPrompt] = useState<string>("");
   const [copiedAi, setCopiedAi] = useState<boolean>(false);
+  const [aiArchive, setAiArchive] = useState<AiNoteItem[]>([]);
+  const [aiDraft, setAiDraft] = useState<string>("");
+  const [aiSource, setAiSource] = useState<string>("Gemini AI Pro");
+  const [aiSaving, setAiSaving] = useState<boolean>(false);
+  const [aiStatus, setAiStatus] = useState<string>("");
+  const [aiErr, setAiErr] = useState<string>("");
+  const [newRuleTitle, setNewRuleTitle] = useState<string>("");
+  const [newRuleText, setNewRuleText] = useState<string>("");
 
   const storageKey = `feardesk.monthly.notes.${space}.${month}`;
 
@@ -96,9 +134,96 @@ export function MonthlyDiagnosisPanel({
       setExpanded({});
       setAiPrompt("");
       setCopiedAi(false);
+      setAiStatus("");
+      setAiErr("");
     }, 0);
     return () => clearTimeout(t);
   }, [storageKey]);
+
+  useEffect(() => {
+    let active = true;
+    const t = setTimeout(() => {
+      void fetch(`/api/review/v1/${space}/ai-notes?month=${encodeURIComponent(month)}`, {
+        credentials: "same-origin",
+      })
+        .then((r) => r.json())
+        .then((raw) => {
+          const b = raw as { data?: { items?: AiNoteItem[] } };
+          if (active) setAiArchive(b.data?.items ?? []);
+        })
+        .catch(() => {
+          if (active) setAiArchive([]);
+        });
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [space, month]);
+
+  const handleSaveAiNote = async () => {
+    if (!aiDraft.trim()) {
+      setAiErr("请先粘贴 AI 的诊断回答内容");
+      return;
+    }
+    setAiSaving(true);
+    setAiErr("");
+    setAiStatus("");
+    try {
+      const r = await fetch(`/api/review/v1/${space}/ai-notes`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-review-csrf": csrf,
+        },
+        body: JSON.stringify({
+          action: "save",
+          month,
+          source: aiSource,
+          content: aiDraft.trim(),
+        }),
+      });
+      const b = (await r.json()) as {
+        data?: { items?: AiNoteItem[] };
+        error?: { message?: string };
+      };
+      if (!r.ok) throw new Error(b.error?.message || "保存 AI 诊断失败");
+      setAiArchive(b.data?.items ?? []);
+      setAiDraft("");
+      setAiStatus(`已永久归档至本机账本（${month} · ${aiSource}）。`);
+    } catch (e) {
+      setAiErr(e instanceof Error ? e.message : "保存失败");
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const handleDeleteAiNote = async (id: string) => {
+    setAiSaving(true);
+    setAiErr("");
+    try {
+      const r = await fetch(`/api/review/v1/${space}/ai-notes`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "content-type": "application/json",
+          "x-review-csrf": csrf,
+        },
+        body: JSON.stringify({ action: "delete", month, id }),
+      });
+      const b = (await r.json()) as {
+        data?: { items?: AiNoteItem[] };
+        error?: { message?: string };
+      };
+      if (!r.ok) throw new Error(b.error?.message || "删除失败");
+      setAiArchive(b.data?.items ?? []);
+    } catch (e) {
+      setAiErr(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      setAiSaving(false);
+    }
+  };
 
   const updateNote = (rowKey: string, value: string) => {
     setNotes((prev) => {
@@ -648,6 +773,139 @@ export function MonthlyDiagnosisPanel({
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* 本月 AI 诊断结论归档（永久落盘本机 .review-state/） */}
+      <div className="mt-5 rounded-lg border border-indigo-200/80 bg-indigo-50/30 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-gray-900 dark:text-white">
+              <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              {month} AI 诊断结论归档（已存 {aiArchive.length} 份 · 永久落盘本机）
+            </h3>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+              把 Gemini AI Pro 或 Antigravity 的复盘回答粘贴到这里保存，清缓存不丢，以后切换任意历史月份都能同屏回看
+            </p>
+          </div>
+          <select
+            aria-label="AI 诊断来源"
+            value={aiSource}
+            onChange={(e) => setAiSource(e.target.value)}
+            className="h-8 rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          >
+            <option value="Gemini AI Pro">来源：Gemini AI Pro</option>
+            <option value="Antigravity">来源：Antigravity</option>
+            <option value="DeepSeek / 其他">来源：DeepSeek / 其他</option>
+          </select>
+        </div>
+
+        <textarea
+          rows={4}
+          value={aiDraft}
+          onChange={(e) => setAiDraft(e.target.value)}
+          aria-label="粘贴本月 AI 诊断结论"
+          placeholder="把 AI 生成的《月度交易行为诊断报告》直接粘贴到这里，点击下方按钮永久归档..."
+          className="w-full rounded-lg border border-gray-300 bg-white p-3 text-xs leading-relaxed text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+        />
+
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs">
+            {aiStatus && (
+              <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                {aiStatus}
+              </span>
+            )}
+            {aiErr && (
+              <span className="font-medium text-rose-600 dark:text-rose-400">
+                {aiErr}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={aiSaving || !aiDraft.trim()}
+            onClick={() => void handleSaveAiNote()}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {aiSaving ? "正在归档…" : `保存 ${month} AI 诊断`}
+          </button>
+        </div>
+
+        {aiArchive.length > 0 && (
+          <div className="mt-4 space-y-3">
+            {aiArchive.map((item) => (
+              <article
+                key={item.id}
+                className="rounded-lg border border-gray-200 bg-white p-3.5 shadow-2xs dark:border-gray-700 dark:bg-gray-800"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
+                      {item.source}
+                    </span>
+                    <span className="tabular-nums">保存于 {fmtBeijing(item.created_at)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={aiSaving}
+                    onClick={() => void handleDeleteAiNote(item.id)}
+                    aria-label="删除该条 AI 诊断"
+                    className="inline-flex items-center gap-1 rounded bg-transparent px-1.5 py-0.5 text-[11px] text-gray-400 hover:text-rose-600 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    删除
+                  </button>
+                </div>
+                <div className="max-h-72 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-800 dark:text-gray-200">
+                  {item.content}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {onPromoteRule && (
+          <details className="mt-3 rounded-md border border-indigo-200/60 bg-white/80 p-2.5 dark:border-gray-700 dark:bg-gray-900/50">
+            <summary className="cursor-pointer text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+              <span className="inline-flex items-center gap-1">
+                <PlusCircle className="h-3.5 w-3.5" />
+                从 AI 诊断提炼一条新规则，一键写入左侧「交易规则（/rules）」
+              </span>
+            </summary>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                value={newRuleTitle}
+                onChange={(e) => setNewRuleTitle(e.target.value)}
+                placeholder="新规则标题（如：单月单标的期权不超过10笔）"
+                className="h-9 rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+              />
+              <input
+                value={newRuleText}
+                onChange={(e) => setNewRuleText(e.target.value)}
+                placeholder="触发条件与验证方式（可选，留空自动用标题）"
+                className="h-9 rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 sm:col-span-2"
+              />
+            </div>
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                disabled={busy || !newRuleTitle.trim()}
+                onClick={async () => {
+                  await onPromoteRule(
+                    newRuleTitle.trim(),
+                    newRuleText.trim() || newRuleTitle.trim()
+                  );
+                  setNewRuleTitle("");
+                  setNewRuleText("");
+                }}
+                className="inline-flex min-h-8 items-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                写入左侧 /rules 规则库
+              </button>
+            </div>
+          </details>
+        )}
       </div>
 
       {/* 分策略战绩表：有立案自动展开，0 立案折叠不占屏 */}

@@ -118,6 +118,44 @@ def create_app(root,token,port=18761,scheduled=False):
         except Exception:fail('INVALID_JSON','请求JSON无效',422)
         if not isinstance(value,dict) or not set(value)<=set(allowed):fail('INVALID_INPUT','请求字段无效',422)
         return value
+    @app.get('/api/review/v1/{space}/ai-notes')
+    def ai_notes_list(space:str,month:str=''):
+        if space not in ('demo','live'):fail('INVALID_SPACE','无效空间',422)
+        p=root/space/'ai-notes.json'
+        items=json.loads(p.read_text('utf-8')) if p.exists() else []
+        if month:items=[x for x in items if x.get('month')==month]
+        items.sort(key=lambda x:x.get('created_at',''),reverse=True)
+        return {'data':{'items':items}}
+    @app.post('/api/review/v1/{space}/ai-notes')
+    async def ai_notes_write(space:str,req:Request):
+        if space not in ('demo','live'):fail('INVALID_SPACE','无效空间',422)
+        b=await body(req,['action','month','source','content','id'])
+        action=str(b.get('action','save'))
+        def process():
+            import uuid
+            d=root/space;d.mkdir(parents=True,exist_ok=True)
+            p=d/'ai-notes.json'
+            items=json.loads(p.read_text('utf-8')) if p.exists() else []
+            if action=='delete':
+                nid=str(b.get('id','')).strip()
+                items=[x for x in items if x.get('id')!=nid]
+            elif action=='save':
+                month=str(b.get('month','')).strip()
+                content=str(b.get('content','')).strip()
+                source=str(b.get('source','Gemini AI Pro')).strip()[:60] or 'Gemini AI Pro'
+                if not month or len(month)!=7:fail('INVALID_MONTH','月份格式应为 YYYY-MM',422)
+                if not content or len(content)>50000:fail('INVALID_CONTENT','诊断内容不能为空且不超过5万字',422)
+                items.insert(0,{'id':str(uuid.uuid4()),'month':month,'source':source,'content':content,'created_at':datetime.now(timezone.utc).isoformat()})
+            else:
+                fail('INVALID_ACTION','不支持的操作',422)
+            tmp=d/'ai-notes.json.tmp'
+            tmp.write_text(json.dumps(items,ensure_ascii=False,indent=2),'utf-8')
+            tmp.replace(p)
+            month_filter=str(b.get('month','')).strip()
+            filtered=[x for x in items if not month_filter or x.get('month')==month_filter]
+            filtered.sort(key=lambda x:x.get('created_at',''),reverse=True)
+            return {'data':{'items':filtered}}
+        return await asyncio.to_thread(process)
     @app.get('/api/review/v1/{space}/overview')
     def show(space:str,month:str='2026-08'):
         try:
