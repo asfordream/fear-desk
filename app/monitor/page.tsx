@@ -1,11 +1,8 @@
-import type { Metadata } from "next";
-import { MonitorDesk } from "@/components/monitor-desk";
-
-export const metadata: Metadata = {
-  title: "服务与系统监控台 · FearDesk",
-  description: "FearDesk 本地服务连通性、SQLite 完整性与 macOS 系统资源监控",
-};
+import { MonitorDesk } from '@/components/monitor-desk';
+import { LocalOnlyGuard } from '@/components/local-only-guard';
+import { ENABLE_REVIEW } from '@/lib/runtime-mode';
 
 export default function MonitorPage() {
+  if (!ENABLE_REVIEW) return <LocalOnlyGuard title="系统监控" />;
   return <MonitorDesk />;
 }

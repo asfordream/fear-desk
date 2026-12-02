@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/releases";
+import { ENABLE_REVIEW, IS_CLOUD_MODE } from "@/lib/runtime-mode";
 
 interface SubNavItem {
   href: string;
@@ -80,6 +81,7 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "规则",
     icon: SlidersHorizontal,
     match: (p) => p.startsWith("/rules"),
+    reviewOnly: true,
   },
   {
     href: "/monitor",
@@ -87,6 +89,7 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "监控",
     icon: Server,
     match: (p) => p.startsWith("/monitor"),
+    reviewOnly: true,
   },
   {
     href: "/updates",
@@ -107,7 +110,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [reviewTab, setReviewTab] = useState("cases");
 
-  const showReview = process.env.NEXT_PUBLIC_ENABLE_REVIEW !== "false";
+  const showReview = ENABLE_REVIEW;
   const items = NAV_ITEMS.filter((item) => !item.reviewOnly || showReview);
   const activeItem = items.find((item) => item.match(pathname)) ?? items[0];
 
@@ -210,7 +213,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2 sm:gap-3">
             <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 md:inline-flex">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              本机工作台 · v{APP_VERSION}
+              {IS_CLOUD_MODE ? "云端看板" : "本机工作台"} · v{APP_VERSION}
             </span>
 
             <button
@@ -388,7 +391,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
             </nav>
 
             <div className="border-t border-gray-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
-              FearDesk 本机工作台 · v{APP_VERSION}
+              FearDesk {IS_CLOUD_MODE ? "云端看板" : "本机工作台"} · v{APP_VERSION}
             </div>
           </aside>
         </div>
