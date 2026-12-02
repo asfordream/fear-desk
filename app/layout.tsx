@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ThemeProvider } from "@/components/theme-provider";
+import { FlowbiteShell } from "@/components/flowbite-shell";
 
 export const metadata: Metadata = {
   title: "FearDesk · 美股恐慌观察",
@@ -19,8 +21,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN">
-      <body className="antialiased">{children}</body>
+    <html lang="zh-CN" suppressHydrationWarning>
+      <body className="antialiased">
+        <ThemeProvider>
+          <FlowbiteShell>{children}</FlowbiteShell>
+        </ThemeProvider>
+      </body>
     </html>
   );
 }

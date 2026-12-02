@@ -1,0 +1,9 @@
+{
+  "appId": "cn.feardesk.review",
+  "appName": "FearDesk 恐慌复盘",
+  "webDir": "public",
+  "server": {
+    "url": "http://127.0.0.1:5191",
+    "cleartext": true
+  }
+}

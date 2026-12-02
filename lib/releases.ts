@@ -1,6 +1,7 @@
-export const APP_VERSION='0.3.10';
-export const DEVELOPMENT_RELEASE={version:APP_VERSION,status:'released',title:'解绑 GPT 登录、行情限流兜底与飞书多机器人管理',limits:['云端部署时需通过环境变量 NEXT_PUBLIC_ENABLE_REVIEW=false 隐藏复盘总览入口。']} as const;
+export const APP_VERSION='0.4.0';
+export const DEVELOPMENT_RELEASE={version:APP_VERSION,status:'released',title:'Flowbite Admin Dashboard 全站亮/暗双主题重构与 Capacitor 底座',limits:['Capacitor 原生 iOS/Android 编译打包按需在原生环境中触发。']} as const;
 export const RELEASES=[
+ {version:'0.4.0',date:'2026-12-02',title:'Flowbite Admin Dashboard 全站亮/暗双主题重构与 Capacitor 底座',changes:['全站 7 页统一升级为 Flowbite Admin Dashboard 风格：PC 端固定顶栏 + 左侧可折叠侧边栏，手机端顶栏 + 滑出式抽屉菜单 + 底部安全区与 ≥44px 交互热区。','接入 next-themes 亮色 / 暗色双主题一键切换，主色统一为经典科技蓝（blue-600/700）并完整保留红涨绿跌金融语义。','移除各页面重复手写的顶部导航栏，统一全局 CSS 语义变量，同时将服务监控台（/monitor）纳入内置收盘日报调度观测。','初始化 Capacitor 原生打包底座配置（capacitor.config.json），预留 PC Web + 手机 H5 + 原生 App 三端统一样式扩展能力。'],limits:['本轮专注本地 Web/H5 验收与 Capacitor 底座配置，不触发云端生产部署。']},
  {version:'0.3.10',date:'2026-12-01',title:'解绑 GPT 登录、行情限流兜底与飞书多机器人管理',changes:['移除 ChatGPT 登录强依赖，实现本机免登录直接访问，保留跨站写入校验。','复盘总览入口支持通过 NEXT_PUBLIC_ENABLE_REVIEW 环境变量按环境开关（本机默认开启，云端可关闭），并优化 Python 核算服务异常时的降级提示。','Yahoo Finance 行情接口增加 429/5xx 指数退避重试，并在限流时自动降级到 Stooq 备用日线数据源。','收盘日报新增飞书多机器人数据库持久化管理与推送总开关，支持网页端新增、启停、删除机器人及直接手动推送。'],limits:['Stooq 备用源仅用于日线兜底；云端部署需按需配置独立鉴权。']},
  {version:'0.3.9',date:'2026-11-24',title:'本地收盘日报改为中午12点',changes:['本地收盘日报在北京时间周一至周六中午12点自动生成并推送。'],limits:['定时送达以实际飞书回执为准。']},
  {version:'0.3.8',date:'2026-11-24',title:'本地收盘日报改为早上9点',changes:['本地收盘日报改在北京时间周一至周六早上9点自动生成并推送。'],limits:['首次9点自动送达需核对实际飞书回执。']},
