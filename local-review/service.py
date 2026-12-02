@@ -86,9 +86,11 @@ def create_app(root,token,port=18761,scheduled=False):
         if market not in ('US','HK'):fail('INVALID_MARKET','仅支持 US 或 HK 市场',422)
         port=int(b.get('port',11111))
         from review.connector import query
-        with database(root,'live') as s:
-            try:return {'data':query(s.root,'accounts',market=market,port=port)}
-            except ReviewError as exc:fail(exc.code,exc.message,422)
+        def process():
+            with database(root,'live') as s:
+                try:return {'data':query(s.root,'accounts',market=market,port=port)}
+                except ReviewError as exc:fail(exc.code,exc.message,422)
+        return await asyncio.to_thread(process)
     @app.post('/api/review/v1/live/broker/sync')
     async def broker_sync(req:Request):
         b=await body(req,['account','month','market','port'])
@@ -103,12 +105,14 @@ def create_app(root,token,port=18761,scheduled=False):
             month_bounds(month)
         except ValueError:fail('INVALID_MONTH','月份应为 YYYY-MM',422)
         from review.sync import sync_month
-        with lock,database(root,'live') as s:
-            try:
-                res=sync_month(s,account,month,market=market,port=port)
-                with s.db:invalidate(s)
-                return {'data':res}
-            except ReviewError as exc:fail(exc.code,exc.message,422)
+        def process():
+            with database(root,'live') as s:
+                try:
+                    res=sync_month(s,account,month,market=market,port=port)
+                    with s.db:invalidate(s)
+                    return {'data':res}
+                except ReviewError as exc:fail(exc.code,exc.message,422)
+        return await asyncio.to_thread(process)
     async def body(req,allowed):
         try:value=await req.json()
         except Exception:fail('INVALID_JSON','请求JSON无效',422)
