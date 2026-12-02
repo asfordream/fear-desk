@@ -1,11 +1,13 @@
 import {env} from 'cloudflare:workers';
-import {access,success,failure} from '@/lib/http';
+import {access,isCloudAdmin,success,failure} from '@/lib/http';
 import {addFeishuBot,deleteFeishuBot,getFeishuSendEnabled,listFeishuBots,setFeishuSendEnabled,toggleFeishuBot} from '@/lib/feishu-bots';
 
 export async function GET(req:Request){
   try{
     await access(req);
-    const [bots,sendEnabled]=await Promise.all([listFeishuBots(env),getFeishuSendEnabled(env)]);
+    const [rawBots,sendEnabled]=await Promise.all([listFeishuBots(env),getFeishuSendEnabled(env)]);
+    const maskWebhook=process.env.NEXT_PUBLIC_RUNTIME_ENV==='cloud'&&!isCloudAdmin(req);
+    const bots=maskWebhook?rawBots.map(b=>({...b,webhookUrl:''})):rawBots;
     return success({bots,sendEnabled});
   }catch(e){
     return failure(e);
