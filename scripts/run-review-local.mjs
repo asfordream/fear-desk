@@ -102,7 +102,9 @@ async function writeSchedulerRuntime(patch) {
       ...prev,
       ...patch,
       enabled: dailyEnabled,
-      schedule: '周一至周六 12:00 (北京时间)',
+      schedule: process.env.LOCAL_DAILY_SKIP_FEISHU === '1'
+        ? '周二至周六 09:00 (北京时间，仅更新本机行情与日报，飞书由云端 12:00 推送)'
+        : '周二至周六 09:00 (北京时间)',
       intervalSeconds: Math.round(dailyIntervalMs / 1000),
       pid: process.pid,
       updatedAt: new Date().toISOString(),
@@ -194,7 +196,7 @@ if (dailyEnabled) {
 
 const url = `http://127.0.0.1:${webPort}/review`;
 await writeFile(resolve(state,'entry-url.txt'),url+'\n',{mode:0o600});
-console.log(`FearDesk 统一入口启动中：网页 ${webPort}，私人核算 ${servicePort}，内置收盘日报调度${dailyEnabled ? '已启用（周一至周六 12:00）' : '已禁用'}。本机入口链接保存在 .review-state/entry-url.txt。`);
+console.log(`FearDesk 统一入口启动中：网页 ${webPort}，私人核算 ${servicePort}，内置收盘日报调度${dailyEnabled ? (process.env.LOCAL_DAILY_SKIP_FEISHU === '1' ? '已启用（周二至周六 09:00 静默入库，飞书交云端 12:00）' : '已启用（周二至周六 09:00）') : '已禁用'}。本机入口链接保存在 .review-state/entry-url.txt。`);
 if (!process.argv.includes('--no-open')) {
   // Browser remains the only user entry; wait for readiness before opening.
   const ready = setInterval(async () => { try { const r=await fetch(`http://127.0.0.1:${webPort}/review`); if(r.ok) {clearInterval(ready);spawn('open',[url],{stdio:'ignore'});} } catch {} },1000);

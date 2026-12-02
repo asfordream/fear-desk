@@ -33,7 +33,8 @@ def now():
 
 def due(stamp):
     stamp = stamp.astimezone(TZ)
-    return stamp.weekday() < 6 and (stamp.hour, stamp.minute) >= (12, 0)
+    # US Mon-Fri close => Tue-Sat 09:00 Asia/Shanghai
+    return 1 <= stamp.weekday() <= 5 and (stamp.hour, stamp.minute) >= (9, 0)
 
 
 def save(path, value):
@@ -253,6 +254,17 @@ def tick(state_path, config, api_call=api, deliver=send_card, report_reader=froz
                 # Check again immediately before claiming delivery; never catch up a past day.
                 if clock().astimezone(TZ).date().isoformat() != day:
                     return {'action': 'day_changed_no_send', 'day': day}
+                skip_feishu = (
+                    os.environ.get('LOCAL_DAILY_SKIP_FEISHU') == '1'
+                    or config.get('sendFeishu') is False
+                    or not re.fullmatch(r'https://open\.feishu\.cn/open-apis/bot/v2/hook/[a-zA-Z0-9-]+', config.get('webhook', ''))
+                )
+                if skip_feishu:
+                    record.update(reportId=job['reportId'], tradeDate=report['tradeDate'],
+                                  delivery='sent', message='本机仅生成日报入库，飞书推送已交由云端 12:00 执行',
+                                  updatedAt=clock().isoformat())
+                    save(state_path, state)
+                    return {'action': 'generated_local_only', 'day': day, 'tradeDate': report['tradeDate']}
                 if record['sendAttempts'] >= 3:
                     return {'action': 'delivery_retry_exhausted', 'day': day}
                 record.update(reportId=job['reportId'], tradeDate=report['tradeDate'], delivery='sending',
@@ -297,24 +309,27 @@ def command_tick():
         except BlockingIOError:
             return {'action': 'another_runner_active'}
         config = load(STATE / 'config.json', {})
-        if not re.fullmatch(r'https://open\.feishu\.cn/open-apis/bot/v2/hook/[a-zA-Z0-9-]+', config.get('webhook', '')):
+        skip_feishu = os.environ.get('LOCAL_DAILY_SKIP_FEISHU') == '1' or config.get('sendFeishu') is False
+        has_webhook = bool(re.fullmatch(r'https://open\.feishu\.cn/open-apis/bot/v2/hook/[a-zA-Z0-9-]+', config.get('webhook', '')))
+        if not has_webhook and not skip_feishu:
             return {'action': 'configuration_required'}
         try:
-            result = tick(STATE / 'state.json', config, audit=delivery_record)
+            result = tick(STATE / 'state.json', config, audit=delivery_record if (has_webhook and not skip_feishu) else None)
         except Exception:
             result = {'action': 'daily_failed'}
         # Independent delivery identity: an already-sent fear report does not suppress rules.
-        sys.path.insert(0, str(ROOT / 'local-review'))
-        try:
-            from watch_rules import Store, notify
-            result['rules'] = notify(Store(ROOT / '.review-state'), config, send_card)
-        except Exception:
+        if has_webhook and not skip_feishu:
+            sys.path.insert(0, str(ROOT / 'local-review'))
             try:
-                with Store(ROOT / '.review-state').db() as db:
-                    db.execute("INSERT OR REPLACE INTO meta VALUES('delivery_error',?)", ('规则计算或投递未完成，请核对行情与卡片大小；未确认送达',))
+                from watch_rules import Store, notify
+                result['rules'] = notify(Store(ROOT / '.review-state'), config, send_card)
             except Exception:
-                pass
-            result['rules'] = {'action': 'rules_failed', 'message': '规则计算或投递未完成，保留记录后续核对'}
+                try:
+                    with Store(ROOT / '.review-state').db() as db:
+                        db.execute("INSERT OR REPLACE INTO meta VALUES('delivery_error',?)", ('规则计算或投递未完成，请核对行情与卡片大小；未确认送达',))
+                except Exception:
+                    pass
+                result['rules'] = {'action': 'rules_failed', 'message': '规则计算或投递未完成，保留记录后续核对'}
         return result
 
 

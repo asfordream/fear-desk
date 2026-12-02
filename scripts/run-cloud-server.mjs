@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * FearDesk Cloud Production Server & 12:00 Asia/Shanghai Daily Report + Feishu Scheduler.
- * Runs in read-only cloud dashboard mode (NEXT_PUBLIC_RUNTIME_ENV=cloud):
+ * FearDesk Cloud Production Server & Split Daily Scheduler (Asia/Shanghai):
+ * - Runs in read-only cloud dashboard mode (NEXT_PUBLIC_RUNTIME_ENV=cloud)
  * - Serves dist/server via local wrangler D1 SQLite on 127.0.0.1:$PORT (default 5192)
  * - Does NOT start private 18761 Python review backend
  * - Protects all non-GET APIs with internal CLOUD_CRON_TOKEN
- * - Runs Mon-Sat 12:00 Asia/Shanghai daily report generation + Feishu delivery (deduped per BJ day)
+ * - Tue-Sat 09:00 Asia/Shanghai: generate market overview & daily report (no Feishu push)
+ * - Tue-Sat 12:00 Asia/Shanghai: deliver daily report to Feishu (deduped per BJ day)
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -105,47 +106,82 @@ async function callApi(path, method = 'GET', body) {
   return json.data;
 }
 
+async function generateDailyReport(bj, trigger) {
+  console.log(`[cloud-daily] ${trigger} generate start for BJ ${bj.day} ${bj.hour}:${String(bj.minute).padStart(2, '0')}`);
+  const reqId = `cloud-${bj.day}-${Date.now()}`;
+  const accepted = await callApi('/api/reports', 'POST', { action: 'generate', requestId: reqId });
+  const jobId = accepted?.job?.id;
+  for (let i = 0; i < 16; i++) {
+    const status = await callApi('/api/reports', 'GET');
+    const job = status?.pipeline?.jobs?.find((j) => j.id === jobId);
+    if (job && ['ready', 'reused', 'partial', 'failed'].includes(job.status)) {
+      console.log(`[cloud-daily] report job ${jobId} finished with status=${job.status}`);
+      break;
+    }
+    await callApi('/api/reports', 'POST', { action: 'continue', requestId: reqId });
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+  const latestStatus = await callApi('/api/reports', 'GET');
+  return latestStatus?.pipeline?.current ?? null;
+}
+
 async function runDailyCycle(trigger) {
   if (stopping || dailyBusy || !schedulerEnabled) return;
   const bj = beijingNowParts();
-  // Run Mon-Sat at or after 12:00 Asia/Shanghai
-  if (bj.weekday === 'Sun' || bj.hour < 12) return;
+  // US Mon-Fri close => Tue-Sat morning in Asia/Shanghai
+  if (!['Tue', 'Wed', 'Thu', 'Fri', 'Sat'].includes(bj.weekday)) return;
+  if (bj.hour < 9) return;
 
   const state = await readState();
-  if (state.lastSentDay === bj.day) return;
+  const needGenerate = bj.hour >= 9 && state.lastGeneratedDay !== bj.day;
+  const needSend = bj.hour >= 12 && state.lastSentDay !== bj.day;
+  if (!needGenerate && !needSend) return;
 
   dailyBusy = true;
-  console.log(`[cloud-daily] ${trigger} start for BJ ${bj.day} ${bj.hour}:${String(bj.minute).padStart(2, '0')}`);
   try {
-    const reqId = `cloud-${bj.day}-${Date.now()}`;
-    const accepted = await callApi('/api/reports', 'POST', { action: 'generate', requestId: reqId });
-    const jobId = accepted?.job?.id;
-    // Continue bounded checkpoints until ready/reused/partial/failed
-    for (let i = 0; i < 16; i++) {
-      const status = await callApi('/api/reports', 'GET');
-      const job = status?.pipeline?.jobs?.find((j) => j.id === jobId);
-      if (job && ['ready', 'reused', 'partial', 'failed'].includes(job.status)) {
-        console.log(`[cloud-daily] report job ${jobId} finished with status=${job.status}`);
-        break;
+    let current = null;
+    if (needGenerate) {
+      current = await generateDailyReport(bj, trigger);
+      if (current?.id && current.complete) {
+        const nextState = {
+          ...state,
+          lastGeneratedDay: bj.day,
+          lastTradeDate: current.trade_date,
+          lastReportId: current.id,
+          generatedAt: new Date().toISOString(),
+        };
+        await writeState(nextState);
+        console.log(`[cloud-daily] 09:00 report ready for ${current.trade_date} (Feishu scheduled for 12:00).`);
+      } else {
+        console.log('[cloud-daily] report not complete yet; will retry next cycle.');
+        return;
       }
-      await callApi('/api/reports', 'POST', { action: 'continue', requestId: reqId });
-      await new Promise((r) => setTimeout(r, 4000));
     }
 
-    const latestStatus = await callApi('/api/reports', 'GET');
-    const current = latestStatus?.pipeline?.current;
-    if (current?.id && current.complete) {
-      const sent = await callApi(`/api/reports/${current.id}`, 'POST', {});
-      console.log(`[cloud-daily] Feishu delivery for ${current.trade_date}:`, JSON.stringify(sent));
-      await writeState({
-        lastSentDay: bj.day,
-        lastTradeDate: current.trade_date,
-        lastReportId: current.id,
-        lastResult: sent,
-        updatedAt: new Date().toISOString(),
-      });
-    } else {
-      console.log('[cloud-daily] no complete report available yet; will retry next cycle.');
+    if (needSend) {
+      if (!current) {
+        const latestStatus = await callApi('/api/reports', 'GET');
+        current = latestStatus?.pipeline?.current ?? null;
+      }
+      if (!current?.id || !current.complete) {
+        current = await generateDailyReport(bj, `${trigger}-catchup`);
+      }
+      if (current?.id && current.complete) {
+        const sent = await callApi(`/api/reports/${current.id}`, 'POST', {});
+        console.log(`[cloud-daily] 12:00 Feishu delivery for ${current.trade_date}:`, JSON.stringify(sent));
+        const freshState = await readState();
+        await writeState({
+          ...freshState,
+          lastGeneratedDay: freshState.lastGeneratedDay || bj.day,
+          lastSentDay: bj.day,
+          lastTradeDate: current.trade_date,
+          lastReportId: current.id,
+          lastResult: sent,
+          updatedAt: new Date().toISOString(),
+        });
+      } else {
+        console.log('[cloud-daily] no complete report available for 12:00 Feishu push; will retry.');
+      }
     }
   } catch (err) {
     console.error('[cloud-daily] error:', err instanceof Error ? err.message : String(err));
@@ -165,7 +201,7 @@ if (schedulerEnabled) {
       const r = await fetch(`http://127.0.0.1:${port}/`);
       if (r.ok) {
         clearInterval(boot);
-        console.log(`[cloud-server] ready on http://127.0.0.1:${port} (cloud read-only mode, Mon-Sat 12:00 daily scheduler active)`);
+        console.log(`[cloud-server] ready on http://127.0.0.1:${port} (cloud read-only mode, Tue-Sat 09:00 report + 12:00 Feishu scheduler active)`);
         setTimeout(() => void runDailyCycle('startup'), 10_000);
         const t = setInterval(() => void runDailyCycle('scheduled'), 5 * 60_000);
         timers.push(t);
