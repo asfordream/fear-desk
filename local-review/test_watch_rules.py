@@ -18,9 +18,9 @@ class RulesTests(unittest.TestCase):
  def test_exact_threshold_triggers(self):
   self.rule();self.bars([('2026-09-30',100),('2026-10-01',95)]);self.s.refresh(clock('2026-10-01'));self.assertEqual(len(self.s.view()['items']),1)
  def test_strict_threshold_triggers(self):
-  self.rule();self.bars([('2026-09-30',100),('2026-10-01',94.99)]);self.s.refresh(clock('2026-10-01'));i=self.s.view(clock('2026-10-02'))['items'][0];self.assertEqual(i['observe_day'],'2026-10-06');self.assertEqual(i['remaining'],2)
+  self.rule();self.bars([('2026-09-30',100),('2026-10-01',94.99)]);self.s.refresh(clock('2026-10-01'));i=self.s.view(clock('2026-10-02'))['items'][0];self.assertEqual(i['observe_day'],'2026-10-05');self.assertEqual(i['remaining'],1)
  def test_recent_trigger_resets_and_retains_old(self):
-  self.rule();self.bars([('2026-09-30',100),('2026-10-01',94),('2026-10-02',88)]);self.s.refresh(clock('2026-10-02'));items=self.s.view(clock('2026-10-02'))['items'];self.assertEqual(len(items),2);self.assertEqual([i['observe_day'] for i in items if i['status']=='active'],['2026-10-07']);self.assertIn('superseded',[i['status'] for i in items])
+  self.rule();self.bars([('2026-09-30',100),('2026-10-01',94),('2026-10-02',88)]);self.s.refresh(clock('2026-10-02'));items=self.s.view(clock('2026-10-02'))['items'];self.assertEqual(len(items),2);self.assertEqual([i['observe_day'] for i in items if i['status']=='active'],['2026-10-06']);self.assertIn('superseded',[i['status'] for i in items])
  def test_repeat_scan_does_not_duplicate(self):
   self.rule();self.bars([('2026-09-30',100),('2026-10-01',94)]);self.s.refresh(clock('2026-10-01'));self.s.refresh(clock('2026-10-01'));self.assertEqual(len(self.s.view()['items']),1)
  def test_no_history_before_enable(self):

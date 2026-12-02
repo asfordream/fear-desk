@@ -16,7 +16,8 @@ type Observation={symbol:string;status:string;trigger_day:string;observe_day:str
 function CompactStock({stock,tradeDate,observations}:{stock:ReportStock;tradeDate:string;observations:Observation[]}){const n=stockDelta(stock);
  const events=observations.filter(item=>item.symbol===stock.symbol&&item.status==='active').flatMap(item=>{
  const dates=elapsedTradingDates(item.trigger_day,tradeDate);
- return !dates||dates.length>10?[]:[{date:item.trigger_day,node:<span key={item.trigger_day+item.observe_day}> · <strong style={{color:"#137333"}}>大跌</strong> {item.trigger_day} {Number(item.change).toFixed(2)}% · 已过 {dates.length} 个交易日{dates.length>0&&`（${item.trigger_day.slice(5)}）`}{dates.length>2?' · 可开仓':''}</span>}];
+ const days=dates?dates.length+1:null;
+ return !days||days>10?[]:[{date:item.trigger_day,node:<span key={item.trigger_day+item.observe_day}> · <strong style={{color:"#137333"}}>大跌</strong> {item.trigger_day} {Number(item.change).toFixed(2)}% · 已过 {days} 个交易日{days>1&&`（${item.trigger_day.slice(5)}）`}{days>=3?' · 可开仓':''}</span>}];
  });
  const rise=stock.rise;
  if(rise)events.push({date:rise.date,node:<span key="rise"> · <strong style={{color:"#c62828"}}>大涨</strong> {rise.date} +{rise.percent.toFixed(2)}% · 已过 {rise.days} 个交易日</span>});

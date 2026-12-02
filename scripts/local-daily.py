@@ -142,13 +142,13 @@ def frozen_report(job):
         if item['status'] != 'active' or item['trigger_day'] > report['tradeDate']:
             continue
         dates = elapsed_trading_dates(item['trigger_day'], report['tradeDate'])
-        if len(dates) > 10:
+        days = len(dates) + 1
+        if days > 10:
             continue
-        days = len(dates)
         label = f"**<font color='green'>大跌</font>** {item['trigger_day']} {float(item['change']):.2f}% · 已过 {days} 个交易日"
-        if dates:
+        if days > 1:
             label += f"（{item['trigger_day'][5:]}）"
-        if days > 2:
+        if days >= 3:
             label += ' · 可开仓'
         annotations.setdefault(item['symbol'], []).append((item['trigger_day'], label))
 

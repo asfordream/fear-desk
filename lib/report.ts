@@ -11,8 +11,10 @@ export function latestRise(bars:readonly {date:string;close:number}[],tradeDate:
  for(let i=bars.length-1;i>0;i--){
   const current=bars[i],previous=bars[i-1];
   if(current.date>tradeDate)continue;
-  const days=elapsedTradingDays(current.date,tradeDate);
-  if(days===null||days>10)break;
+  const elapsed=elapsedTradingDays(current.date,tradeDate);
+  if(elapsed===null)break;
+  const days=elapsed+1;
+  if(days>10)break;
   if(elapsedTradingDays(previous.date,current.date)!==1||
      !Number.isFinite(current.close)||!Number.isFinite(previous.close)||previous.close<=0)continue;
   const ratio=current.close/previous.close;

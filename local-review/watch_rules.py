@@ -180,7 +180,7 @@ class Store:
                         if pct <= -Decimal(body['threshold']):
                             c.execute("UPDATE items SET status='superseded',updated_at=? WHERE rule_id=? AND symbol=? AND status='active'",(stamp,rule['id'],symbol))
                             iid=uuid.uuid4().hex
-                            c.execute('INSERT INTO items VALUES(?,?,?,?,?,?,?,\'active\',?,?)',(iid,rule['id'],v['version'],symbol,day,advance(day,body['waitDays']),str(pct),stamp,stamp))
+                            c.execute('INSERT INTO items VALUES(?,?,?,?,?,?,?,\'active\',?,?)',(iid,rule['id'],v['version'],symbol,day,advance(day,max(0,body['waitDays']-1)),str(pct),stamp,stamp))
                             c.execute('INSERT INTO trigger_evidence VALUES(?,?)',(iid,json.dumps({'previousDate':prev['date'],'previousAdjustedClose':prev['close'],'date':day,'adjustedClose':bar['close'],'source':'local-bars-adjusted','calendar':'nyse-2026-2028-v1'})))
             c.execute("INSERT OR REPLACE INTO meta VALUES('scan',?)",(json.dumps({'marketDate':cutoff,'updatedAt':stamp,'issues':sorted(set(issues))},ensure_ascii=False),))
     def view(self,clock=None):
