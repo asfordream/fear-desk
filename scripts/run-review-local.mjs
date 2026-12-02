@@ -62,11 +62,20 @@ const serviceToken = randomBytes(32).toString('hex');
 const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED:'1', NODE_USE_SYSTEM_CA:'1', NODE_EXTRA_CA_CERTS:'/etc/ssl/cert.pem', ...(brokerPython?{REVIEW_BROKER_PYTHON:brokerPython}:{}), PYTHONPATH: [resolve(source, 'src'), resolve(root, 'local-review')].join(':'), REVIEW_BOOTSTRAP: bootstrap,
   REVIEW_SERVICE_TOKEN: serviceToken, REVIEW_STATE: state, REVIEW_WEB_PORT: String(webPort), REVIEW_SERVICE_PORT: String(servicePort) };
 const children = [];
+const timers = [];
+let dailyChild = null;
+let dailyRunning = false;
 let stopping = false;
 function stop(code = 0) {
   if (stopping) return; stopping = true;
+  for (const timer of timers) { clearInterval(timer); clearTimeout(timer); }
+  if (dailyChild && !dailyChild.killed) dailyChild.kill('SIGTERM');
   for (const child of children) child.kill('SIGTERM');
-  setTimeout(() => { for (const child of children) child.kill('SIGKILL'); process.exit(code); }, 2000).unref();
+  setTimeout(() => {
+    if (dailyChild && !dailyChild.killed) dailyChild.kill('SIGKILL');
+    for (const child of children) child.kill('SIGKILL');
+    process.exit(code);
+  }, 2000).unref();
 }
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => stop());
 function start(executable,args) {
@@ -78,9 +87,114 @@ function start(executable,args) {
 }
 start(python,[resolve(root,'local-review/service.py')]);
 start(process.execPath,[resolve(root,'scripts/run-framework.mjs'),'dev','--host','127.0.0.1','--port',String(webPort),'--strictPort']);
+
+const dailyDir = resolve(root, '.sites-runtime/local-daily');
+const schedulerRuntimePath = resolve(dailyDir, 'scheduler-runtime.json');
+const dailyIntervalMs = Math.max(60_000, Number(process.env.LOCAL_DAILY_INTERVAL_MS ?? 300_000));
+const dailyEnabled = process.env.DISABLE_LOCAL_DAILY !== '1';
+const dailyPython = localRuntime.python || python;
+
+async function writeSchedulerRuntime(patch) {
+  try {
+    await mkdir(dailyDir, { recursive: true, mode: 0o700 });
+    const prev = await readFile(schedulerRuntimePath, 'utf8').then(JSON.parse).catch(() => ({}));
+    const next = {
+      ...prev,
+      ...patch,
+      enabled: dailyEnabled,
+      schedule: '周一至周六 12:00 (北京时间)',
+      intervalSeconds: Math.round(dailyIntervalMs / 1000),
+      pid: process.pid,
+      updatedAt: new Date().toISOString(),
+    };
+    await writeFile(schedulerRuntimePath, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+  } catch {
+    // Non-fatal telemetry write error
+  }
+}
+
+async function runDailyTick(trigger = 'scheduled') {
+  if (!dailyEnabled || stopping || dailyRunning) return;
+  dailyRunning = true;
+  const startedAt = new Date().toISOString();
+  await writeSchedulerRuntime({
+    running: true,
+    lastTrigger: trigger,
+    lastStartedAt: startedAt,
+    nextCheckAt: new Date(Date.now() + dailyIntervalMs).toISOString(),
+  });
+  let stdout = '';
+  let stderr = '';
+  const child = spawn(dailyPython, [resolve(root, 'scripts/local-daily.py'), 'tick'], {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  dailyChild = child;
+  child.stdout.on('data', chunk => { stdout += String(chunk); });
+  child.stderr.on('data', chunk => { stderr += String(chunk); });
+  child.on('error', async (err) => {
+    dailyRunning = false;
+    dailyChild = null;
+    await writeSchedulerRuntime({
+      running: false,
+      lastCheckedAt: new Date().toISOString(),
+      lastResult: { action: 'spawn_error', message: err.message },
+      nextCheckAt: new Date(Date.now() + dailyIntervalMs).toISOString(),
+    });
+  });
+  child.on('exit', async (code) => {
+    dailyRunning = false;
+    dailyChild = null;
+    let parsed = null;
+    try {
+      const trimmed = stdout.trim().split('\n').pop() ?? '';
+      if (trimmed.startsWith('{')) parsed = JSON.parse(trimmed);
+    } catch {}
+    const lastResult = parsed ?? {
+      action: code === 0 ? 'completed' : 'exit_error',
+      code,
+      message: stderr.trim().slice(0, 240) || `exit ${code}`,
+    };
+    if (lastResult.action && lastResult.action !== 'outside_window' && !String(lastResult.action).startsWith('already_')) {
+      console.log(`[local-daily] ${trigger} -> ${JSON.stringify(lastResult)}`);
+    }
+    await writeSchedulerRuntime({
+      running: false,
+      lastCheckedAt: new Date().toISOString(),
+      lastResult,
+      nextCheckAt: new Date(Date.now() + dailyIntervalMs).toISOString(),
+    });
+  });
+}
+
+if (dailyEnabled) {
+  await writeSchedulerRuntime({
+    running: false,
+    lastResult: { action: 'waiting_web_ready' },
+    nextCheckAt: new Date(Date.now() + 15_000).toISOString(),
+  });
+  const bootPoll = setInterval(async () => {
+    if (stopping) { clearInterval(bootPoll); return; }
+    try {
+      const res = await fetch(`http://127.0.0.1:${webPort}/`);
+      if (res.ok) {
+        clearInterval(bootPoll);
+        const firstTimer = setTimeout(() => {
+          void runDailyTick('startup');
+          const periodic = setInterval(() => { void runDailyTick('scheduled'); }, dailyIntervalMs);
+          timers.push(periodic);
+        }, 15_000);
+        timers.push(firstTimer);
+      }
+    } catch {}
+  }, 1500);
+  timers.push(bootPoll);
+}
+
 const url = `http://127.0.0.1:${webPort}/review`;
 await writeFile(resolve(state,'entry-url.txt'),url+'\n',{mode:0o600});
-console.log(`FearDesk 统一入口启动中：网页 ${webPort}，私人核算 ${servicePort}。本机入口链接保存在 .review-state/entry-url.txt。`);
+console.log(`FearDesk 统一入口启动中：网页 ${webPort}，私人核算 ${servicePort}，内置收盘日报调度${dailyEnabled ? '已启用（周一至周六 12:00）' : '已禁用'}。本机入口链接保存在 .review-state/entry-url.txt。`);
 if (!process.argv.includes('--no-open')) {
   // Browser remains the only user entry; wait for readiness before opening.
   const ready = setInterval(async () => { try { const r=await fetch(`http://127.0.0.1:${webPort}/review`); if(r.ok) {clearInterval(ready);spawn('open',[url],{stdio:'ignore'});} } catch {} },1000);

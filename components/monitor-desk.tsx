@@ -88,6 +88,7 @@ export function MonitorDesk({
   const [data, setData] = useState<MonitorSnapshot | null>(initialData ?? null);
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [deepChecking, setDeepChecking] = useState<boolean>(false);
+  const [runningTick, setRunningTick] = useState<boolean>(false);
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [countdown, setCountdown] = useState<number>(REFRESH_INTERVAL_SEC);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -132,6 +133,33 @@ export function MonitorDesk({
       setErrorMsg("深度巡检请求失败");
     } finally {
       setDeepChecking(false);
+    }
+  };
+
+  const triggerDailyTick = async () => {
+    setRunningTick(true);
+    setToastMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/monitor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "run_daily_tick" }),
+      });
+      const json = (await res.json()) as {
+        snapshot?: MonitorSnapshot;
+        message?: string;
+      };
+      if (json.snapshot) {
+        setData(json.snapshot);
+        setCountdown(REFRESH_INTERVAL_SEC);
+      }
+      setToastMsg(json.message || "已触发收盘日报调度");
+      setTimeout(() => setToastMsg(null), 5000);
+    } catch {
+      setErrorMsg("手动触发收盘日报调度失败");
+    } finally {
+      setRunningTick(false);
     }
   };
 
@@ -317,11 +345,89 @@ export function MonitorDesk({
           </div>
         </section>
 
+        {data?.scheduler && (
+          <section className="mb-6">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              3. 收盘日报内置调度与飞书推送
+            </h2>
+            <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-sm font-semibold text-slate-900">
+                      内置收盘日报调度器
+                    </span>
+                    <StatusBadge status={data.scheduler.status} />
+                    {data.scheduler.running && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 border border-sky-200">
+                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" />
+                        执行中
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    计划：{data.scheduler.schedule} · 飞书自动推送：
+                    {data.scheduler.feishuConfigured ? "已配置" : "未配置"} · 开机自启 (launchd)：
+                    {data.scheduler.launchdLoaded ? "已加载" : "未加载"}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void triggerDailyTick()}
+                  disabled={runningTick || !data.scheduler.feishuConfigured}
+                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {runningTick ? "触发中..." : "立即执行一次日报调度"}
+                </button>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-4">
+                <div>
+                  <div className="text-[11px] text-slate-500">今日日期</div>
+                  <div className="mt-0.5 text-sm font-semibold text-slate-900 tabular-nums">
+                    {data.scheduler.today}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">今日日报生成</div>
+                  <div className="mt-0.5 text-sm font-semibold text-slate-900">
+                    {data.scheduler.todayGeneration}
+                    {data.scheduler.todayTradeDate ? ` (${data.scheduler.todayTradeDate})` : ""}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">飞书推送状态</div>
+                  <div className="mt-0.5 text-sm font-semibold text-slate-900">
+                    {data.scheduler.todayDelivery}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">最近检查 / 下次检查</div>
+                  <div className="mt-0.5 text-xs font-medium text-slate-800 tabular-nums">
+                    {data.scheduler.lastCheckedAt
+                      ? new Date(data.scheduler.lastCheckedAt).toLocaleTimeString("zh-CN", { hour12: false })
+                      : "--:--:--"}
+                    {" / "}
+                    {data.scheduler.nextCheckAt
+                      ? new Date(data.scheduler.nextCheckAt).toLocaleTimeString("zh-CN", { hour12: false })
+                      : "--:--:--"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-3 text-xs text-slate-500">
+                状态说明：{data.scheduler.lastMessage}（动作：{data.scheduler.lastAction}）
+              </div>
+            </div>
+          </section>
+        )}
+
         {data?.system && (
           <section className="mb-6">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                3. 本机系统资源 ({data.system.hostname} · {data.system.platform})
+                4. 本机系统资源 ({data.system.hostname} · {data.system.platform})
               </h2>
               <span className="text-xs text-slate-400">
                 已持续运行 {formatUptime(data.system.uptimeSeconds)}

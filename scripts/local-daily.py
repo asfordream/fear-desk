@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / '.sites-runtime/local-daily'
-BASE = 'http://127.0.0.1:5191'
+BASE = f"http://127.0.0.1:{os.environ.get('REVIEW_WEB_PORT', '5191')}"
 TZ = ZoneInfo('Asia/Shanghai')
 BLOCKED = {'sent', 'sending', 'unknown'}
 

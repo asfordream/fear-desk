@@ -48,11 +48,29 @@ export interface SystemMetricsResult {
   processes: ProcessItem[];
 }
 
+export interface SchedulerProbeResult {
+  enabled: boolean;
+  schedule: string;
+  feishuConfigured: boolean;
+  launchdLoaded: boolean;
+  running: boolean;
+  status: HealthStatus;
+  today: string;
+  todayGeneration: string;
+  todayDelivery: string;
+  todayTradeDate?: string;
+  lastAction: string;
+  lastMessage: string;
+  lastCheckedAt?: string;
+  nextCheckAt?: string;
+}
+
 export interface MonitorSnapshot {
   timestamp: string;
   durationMs: number;
   overallStatus: HealthStatus;
   services: ServiceProbeResult[];
   databases: DatabaseProbeResult[];
+  scheduler?: SchedulerProbeResult;
   system: SystemMetricsResult;
 }

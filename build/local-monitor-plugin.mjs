@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -315,6 +315,93 @@ async function probeMacSystem(projectRoot) {
   };
 }
 
+function shanghaiToday() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+async function probeScheduler(projectRoot) {
+  const dailyDir = path.join(projectRoot, '.sites-runtime', 'local-daily');
+  const cfg = readJsonSafe(path.join(dailyDir, 'config.json'), {});
+  const state = readJsonSafe(path.join(dailyDir, 'state.json'), { occurrences: {} });
+  const runtime = readJsonSafe(path.join(dailyDir, 'scheduler-runtime.json'), {});
+
+  const feishuConfigured =
+    typeof cfg.webhook === 'string' &&
+    /^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[a-zA-Z0-9-]+$/.test(cfg.webhook);
+
+  let launchdLoaded = false;
+  if (process.platform === 'darwin') {
+    try {
+      const { stdout } = await runCmd('launchctl', ['list'], 1500);
+      launchdLoaded = stdout.includes('cn.feardesk.local.server');
+    } catch {
+      launchdLoaded = false;
+    }
+  }
+
+  const today = shanghaiToday();
+  const occ = state?.occurrences?.[today] ?? null;
+  const enabled = runtime.enabled !== false && process.env.DISABLE_LOCAL_DAILY !== '1';
+  const running = Boolean(runtime.running);
+  const lastAction = String(runtime?.lastResult?.action ?? (enabled ? 'idle' : 'disabled'));
+  const lastMessage = String(
+    occ?.message ??
+      runtime?.lastResult?.message ??
+      (feishuConfigured ? '等待每日 12:00 触发或已就绪' : '未配置飞书机器人 Webhook')
+  );
+
+  let status = 'healthy';
+  if (!enabled || !feishuConfigured) {
+    status = 'degraded';
+  } else if (occ?.generation === 'failed' || occ?.delivery === 'failed' || lastAction.includes('error') || lastAction === 'daily_failed') {
+    status = 'degraded';
+  }
+
+  return {
+    enabled,
+    schedule: runtime.schedule || '周一至周六 12:00 (北京时间)',
+    feishuConfigured,
+    launchdLoaded,
+    running,
+    status,
+    today,
+    todayGeneration: occ?.generation ?? 'none',
+    todayDelivery: occ?.delivery ?? 'none',
+    todayTradeDate: occ?.tradeDate,
+    lastAction,
+    lastMessage,
+    lastCheckedAt: runtime.lastCheckedAt,
+    nextCheckAt: runtime.nextCheckAt,
+  };
+}
+
+function triggerDailyTickAsync(projectRoot) {
+  const dailyDir = path.join(projectRoot, '.sites-runtime', 'local-daily');
+  const cfg = readJsonSafe(path.join(dailyDir, 'config.json'), {});
+  const pyBin = cfg.python || cfg.reviewPython || '/opt/anaconda3/bin/python3';
+  const scriptPath = path.join(projectRoot, 'scripts', 'local-daily.py');
+  const child = spawn(pyBin, [scriptPath, 'tick'], {
+    cwd: projectRoot,
+    env: process.env,
+    stdio: 'ignore',
+  });
+  child.unref();
+}
+
 export function createMonitorMiddleware(config) {
   const { projectRoot, webPort, servicePort, serviceToken } = config;
   return async (req, res, next) => {
@@ -340,11 +427,14 @@ export function createMonitorMiddleware(config) {
         // default
       }
       deepCheck = action === 'deep_check';
+      if (action === 'run_daily_tick') {
+        triggerDailyTickAsync(projectRoot);
+      }
     }
 
     const start = performance.now();
     const reviewHeaders = serviceToken ? { authorization: `Bearer ${serviceToken}` } : {};
-    const [webSvc, reviewSvc, databases, system] = await Promise.all([
+    const [webSvc, reviewSvc, databases, scheduler, system] = await Promise.all([
       probeHttpService({
         id: 'feardesk-web',
         name: 'FearDesk 网页端',
@@ -361,6 +451,7 @@ export function createMonitorMiddleware(config) {
         timeoutMs: 2500,
       }),
       probeDatabases(projectRoot, deepCheck),
+      probeScheduler(projectRoot),
       probeMacSystem(projectRoot),
     ]);
 
@@ -371,6 +462,7 @@ export function createMonitorMiddleware(config) {
     const hasDegraded =
       services.some((s) => s.status === 'degraded') ||
       databases.some((d) => d.integrity !== 'ok') ||
+      scheduler.status === 'degraded' ||
       system.memory.usagePercent > 90 ||
       system.disk.freeGb < 5;
 
@@ -381,6 +473,7 @@ export function createMonitorMiddleware(config) {
       overallStatus,
       services,
       databases,
+      scheduler,
       system,
     };
 
@@ -391,6 +484,8 @@ export function createMonitorMiddleware(config) {
         message:
           action === 'deep_check'
             ? '已完成全量 PRAGMA integrity_check 深度巡检'
+            : action === 'run_daily_tick'
+            ? '已后台触发一次收盘日报与飞书推送调度（幂等防重，请稍后刷新查看进度）'
             : '已完成手动服务探针刷新',
         snapshot,
       });
