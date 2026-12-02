@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import type { HealthStatus, MonitorSnapshot } from "@/types/monitor";
 
 const REFRESH_INTERVAL_SEC = 15;
@@ -578,12 +577,12 @@ export function MonitorDesk({
         )}
 
         <div className="mt-6 flex justify-end">
-          <Link
+          <a
             href="/"
             className="text-xs text-blue-600 hover:underline dark:text-blue-400"
           >
             ← 返回 FearDesk 恐慌观察主台
-          </Link>
+          </a>
         </div>
       </div>
     </div>

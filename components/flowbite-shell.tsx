@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -151,7 +150,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            <Link
+            <a
               href="/"
               className="flex min-h-11 items-center gap-2.5 rounded-lg px-1 text-gray-900 dark:text-white"
             >
@@ -159,7 +158,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
                 <Activity className="h-4 w-4" />
               </span>
               <span className="text-lg font-bold tracking-tight">FearDesk</span>
-            </Link>
+            </a>
 
             <span className="hidden h-5 w-px bg-gray-200 dark:bg-gray-700 sm:inline-block" />
             <span className="hidden text-sm font-medium text-gray-500 dark:text-gray-400 sm:inline-block">
@@ -210,7 +209,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
             const Icon = item.icon;
             const active = item.match(pathname);
             return (
-              <Link
+              <a
                 key={item.href}
                 href={item.href}
                 title={collapsed ? item.label : undefined}
@@ -229,7 +228,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
                   }`}
                 />
                 {!collapsed && <span className="truncate">{item.label}</span>}
-              </Link>
+              </a>
             );
           })}
         </nav>
@@ -255,7 +254,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
           />
           <aside className="fixed bottom-0 left-0 top-0 flex w-68 max-w-[82vw] flex-col border-r border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800">
             <div className="flex h-16 items-center justify-between border-b border-gray-200 px-4 dark:border-gray-700">
-              <Link
+              <a
                 href="/"
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center gap-2.5 text-gray-900 dark:text-white"
@@ -264,7 +263,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
                   <Activity className="h-4 w-4" />
                 </span>
                 <span className="text-lg font-bold tracking-tight">FearDesk</span>
-              </Link>
+              </a>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
@@ -280,7 +279,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
                 const Icon = item.icon;
                 const active = item.match(pathname);
                 return (
-                  <Link
+                  <a
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
@@ -299,7 +298,7 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
                       }`}
                     />
                     <span>{item.label}</span>
-                  </Link>
+                  </a>
                 );
               })}
             </nav>
