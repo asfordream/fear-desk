@@ -1,6 +1,5 @@
 'use client';
 import {useCallback,useEffect,useState,useRef} from 'react';
-import {OptionAdvisor,type AdvisorDraftPayload,type WatchRuleItem} from '@/components/option-advisor';
 import {FutuSyncPanel} from '@/components/futu-sync-panel';
 import {MonthlyDiagnosisPanel} from '@/components/monthly-diagnosis-panel';
 import {buildMonthlyDiagnosis} from '@/lib/monthly-review';
@@ -30,9 +29,7 @@ export default function ReviewDesk(){
   const loadSerial=useRef(0);
   const [space,setSpace]=useState<'demo'|'live'>('live'),[month,setMonth]=useState(()=>currentShanghaiMonth()),[data,setData]=useState<Overview|null>(null);
   const [csrf,setCsrf]=useState(''),[locked,setLocked]=useState(true),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [tab,setTab]=useState('advisor'),[selected,setSelected]=useState<string|null>(null),[selectedDate,setSelectedDate]=useState(''),[account,setAccount]=useState(''),[currency,setCurrency]=useState(''),[market,setMarket]=useState('');
-  const [initialSymbol,setInitialSymbol]=useState<string>('NVDA');
-  const [watchRules,setWatchRules]=useState<WatchRuleItem[]>([]);
+  const [tab,setTab]=useState('cases'),[selected,setSelected]=useState<string|null>(null),[selectedDate,setSelectedDate]=useState(''),[account,setAccount]=useState(''),[currency,setCurrency]=useState(''),[market,setMarket]=useState('');
   const [evidence,setEvidence]=useState<Evidence|null>(null),[editor,setEditor]=useState<Plan|null>(null),[signalId,setSignalId]=useState<string|null>(null),[recall,setRecall]=useState(''),[review,setReview]=useState('');
   const [allocationFill,setAllocationFill]=useState(''),[allocationQty,setAllocationQty]=useState(''),[revisionReason,setRevisionReason]=useState(''),[checks,setChecks]=useState<Record<string,{status:string;evidence:string}>>({});
   const [importText,setImportText]=useState(''),[documentKind,setDocumentKind]=useState('opening'),[documentVersion,setDocumentVersion]=useState('0');
@@ -41,11 +38,14 @@ export default function ReviewDesk(){
     const r=await fetch('/api/review/v1/'+path,{method:payload===undefined?'GET':'POST',credentials:'same-origin',headers:payload===undefined?{}:{'content-type':'application/json','x-review-csrf':csrf},body:payload===undefined?undefined:JSON.stringify(payload)});
     const body=await r.json() as {data:T;error?:{message?:string}};if(!r.ok){if(r.status===401)setLocked(true);throw new Error(body.error?.message??'请求失败');}return body.data;
   },[csrf]);
-  const load=useCallback(async()=>{const id=++loadSerial.current;setLoading(true);try{const [value,wr]=await Promise.all([api<Overview>(`${space}/overview?month=${month}`),api<{rules:WatchRuleItem[]}>('live/watch-rules').catch(()=>({rules:[]}))]);if(id===loadSerial.current){setData(value);setWatchRules(wr.rules??[]);setError('');}}catch(e){if(id===loadSerial.current)setError(e instanceof Error?e.message:'加载失败');}finally{if(id===loadSerial.current)setLoading(false);}},[api,space,month]);
+  const load=useCallback(async()=>{const id=++loadSerial.current;setLoading(true);try{const value=await api<Overview>(`${space}/overview?month=${month}`);if(id===loadSerial.current){setData(value);setError('');}}catch(e){if(id===loadSerial.current)setError(e instanceof Error?e.message:'加载失败');}finally{if(id===loadSerial.current)setLoading(false);}},[api,space,month]);
   useEffect(()=>{let active=true;void (async()=>{
     const key=new URLSearchParams(window.location.hash.slice(1)).get('local');
-    const symParam=new URLSearchParams(window.location.search).get('symbol');
-    if(symParam){setInitialSymbol(symParam.toUpperCase());setTab('advisor');}
+    const sp=new URLSearchParams(window.location.search);
+    const spaceParam=sp.get('space');
+    const caseParam=sp.get('case');
+    if(spaceParam==='demo'||spaceParam==='live'){setSpace(spaceParam);if(spaceParam==='demo')setMonth('2026-08');}
+    if(caseParam){setSelected(caseParam);setTab('cases');}
     if(key)window.history.replaceState(null,'',window.location.pathname+window.location.search);
     try{const r=await fetch('/api/review/v1/session',{method:key?'POST':'GET',credentials:'same-origin',headers:key?{'content-type':'application/json'}:{},body:key?JSON.stringify({capability:key}):undefined});const b=await r.json() as {data:{csrf:string};error?:{message?:string}};if(!r.ok)throw new Error(b.error?.message??'请确认本机 5191/18761 服务运行正常');if(active){setCsrf(b.data.csrf);setLocked(false);}}catch(e){if(active){setError(e instanceof Error?e.message:'连接失败');setLoading(false);}}
   })();return ()=>{active=false;};},[]);
@@ -67,39 +67,6 @@ export default function ReviewDesk(){
   const rules=(data?.rules??[]).filter(r=>r.enabled&&plan&&Object.entries(r.conditions).every(([k,v])=>(plan.identity as Record<string,string>)[k]===v||plan[k]===v));
   const summaries=(result?.summary??[]).filter(s=>(!account||s.account===account)&&(!currency||s.currency===currency));
   const changeSpace=(next:'demo'|'live')=>{loadSerial.current++;setSpace(next);setData(null);setSelected(null);setEditor(null);setEvidence(null);setSignalId(null);setSelectedDate('');setAccount('');setCurrency('');setMarket('');setMonth(next==='demo'?'2026-08':currentShanghaiMonth());};
-  const saveAdvisorCase=async(payload:AdvisorDraftPayload)=>{
-    await run(async()=>{
-      let savedSigId:string|null=null;
-      const latest=payload.signalSnapshot?.latest;
-      if(latest){
-        const sig={identity:{provider:'futu',market:'US',asset_type:payload.assetType,symbol:'US.'+payload.symbol},source:'FearDesk · 期权决策向导快照',source_ref:`/stocks/${payload.symbol}`,generated_at:payload.signalSnapshot?.updated_at??new Date().toISOString(),data_at:latest.date,data_time_precision:'day',market_timezone:'America/New_York',rule_version:String(latest.version),trigger:`${payload.branchLabel} → ${payload.strategyName}`,indicators:{fear:{value:String(latest.score??'未知'),unit:'points'}},content:{latest,earningsInfo:payload.signalSnapshot?.earningsInfo}};
-        const s=await post<Signal>('signals',{signal:sig});
-        savedSigId=s.id;
-      }
-      const checkedNames=watchRules.filter(r=>payload.checkedWatchRuleIds.includes(r.id)).map(r=>r.title);
-      const newPlan:Plan={
-        identity:{provider:'futu',market:'US',asset_type:payload.assetType,symbol:'US.'+payload.symbol},
-        account:payload.account,
-        strategy:payload.strategyCode,
-        direction:payload.direction,
-        thesis:payload.thesis+(payload.spreadSummary?`\n【五格算账】${payload.spreadSummary}`:'')+(checkedNames.length?`\n【已核对规则(${checkedNames.length})】${checkedNames.join('；')}`:''),
-        expectation:payload.expectation,
-        holding_period:payload.holdingPeriod,
-        quantity:payload.quantity,
-        quantity_unit:payload.assetType==='OPTION'?'contracts':'shares',
-        price_basis:latest?`现价 $${latest.price.toFixed(2)}`:'手工记录',
-        budget_currency:'USD',
-        max_loss:payload.maxLoss,
-        invalidation:payload.stopLoss,
-        take_profit:payload.takeProfit,
-        stop_loss:payload.stopLoss,
-        exit_plan:payload.exitPlan,
-      };
-      const c=await post<Case>('cases',{plan:newPlan,signal_id:savedSigId});
-      setSelected(c.id);setEditor(null);setTab('cases');
-      setNotice(`已保存「${payload.symbol} · ${payload.strategyName.split('（')[0]}」开仓档案（已定格当时信号与规则核对）。`);
-    });
-  };
   const promoteToWatchRules=async(title:string,text:string)=>{
     if(!title.trim()||!text.trim())return;
     await run(async()=>{
@@ -109,14 +76,13 @@ export default function ReviewDesk(){
     });
   };
   return <main className="review-page">
-    <div className="review-workspace"><div className="review-heading"><div><p className="review-eyebrow">TRADING JOURNAL · EVIDENCE FIRST</p><h1>复盘总览</h1><p>盈亏、当时信号与开仓计划，从同一份证据追溯。</p></div><div className="review-actions"><button className="secondary" disabled={busy||locked} onClick={()=>void run(load)}>刷新</button>{space==='demo'&&<button disabled={busy||locked} onClick={seed}>生成合成闭环</button>}</div></div>
+    <div className="review-workspace"><div className="review-heading"><div><p className="review-eyebrow">POST-TRADE REVIEW · EVIDENCE FIRST</p><h1>复盘总览</h1><p>聚焦平仓对照、原币损益、月度分策略诊断与富途成交同步。</p></div><div className="review-actions"><a href="/advisor" className="inline-flex min-h-10 items-center rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700">+ 去开仓决策</a><button className="secondary" disabled={busy||locked} onClick={()=>void run(load)}>刷新</button>{space==='demo'&&<button disabled={busy||locked} onClick={seed}>生成合成闭环</button>}</div></div>
     {error&&<div className="review-error" role="alert">{error}<button className="secondary" disabled={busy||locked} onClick={()=>void run(load)}>重试</button></div>}{notice&&<div className="review-notice" role="status">{notice}</div>}
     {locked?<section className="review-panel"><h2>本机复盘入口尚未解锁</h2><p>使用项目内 <code>npm run review:local</code> 启动两服务，并从启动入口打开网页。会话仅在本机有效。</p><p>原始资料和私人数据库保留在本机。</p></section>:<>
     <section className="review-filters" aria-label="复盘筛选"><label>空间<select disabled={busy} value={space} onChange={e=>changeSpace(e.target.value as 'demo'|'live')}><option value="demo">示例 · 合成数据</option><option value="live">真实 · 本人资料</option></select></label><label>月份<input type="month" min="2026-01" disabled={busy} value={month} onChange={e=>{if(e.target.value){loadSerial.current++;setData(null);setMonth(e.target.value);setSelectedDate('');}}}/></label><label>账户<select value={account} onChange={e=>setAccount(e.target.value)}><option value="">全部</option>{[...new Set(data?.fills.map(f=>f.account))].map(x=><option key={x}>{x}</option>)}</select></label><label>币种<select value={currency} onChange={e=>setCurrency(e.target.value)}><option value="">全部原币</option>{[...new Set(data?.fills.map(f=>f.currency))].map(x=><option key={x}>{x}</option>)}</select></label><label>市场<select value={market} onChange={e=>setMarket(e.target.value)}><option value="">全部</option>{[...new Set(data?.fills.map(f=>f.market))].map(x=><option key={x}>{x}</option>)}</select></label></section>
     <div className="review-quality"><strong>{space==='demo'?'合成演练，不计入真实账本':'真实空间 · 资料不齐时保留缺口'}</strong><span>OpenD：{data?.capabilities.opend==='REACHABLE'?'本机可达':'本机未可达'} · 支持富途只读一键拉取</span><span>{report?`报告 ${result?.status} · 本人尚未审阅`:'尚无本月报告'}</span><span>未实现盈亏：未取得历史估值</span></div>
-    <nav className="review-tabs" aria-label="复盘分区">{[['advisor','开仓决策 · 期权向导'],['cases','交易档案与复盘'],['overview','损益与日历'],['monthly','月度整体复盘'],['imports','富途同步与导入']].map(([id,label])=><button className={tab===id?'active':'secondary'} key={id} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+    <nav className="review-tabs" aria-label="复盘分区">{[['cases','交易档案与复盘'],['overview','损益与日历'],['monthly','月度整体复盘'],['imports','富途同步与导入']].map(([id,label])=><button className={tab===id?'active':'secondary'} key={id} onClick={()=>setTab(id)}>{label}</button>)}</nav>
     {loading&&<p role="status">正在读取本机资料…</p>}
-    {tab==='advisor'&&<OptionAdvisor initialSymbol={initialSymbol} watchRules={watchRules} busy={busy} onSaveCase={saveAdvisorCase}/>}
     {tab==='overview'&&<>
       <section className="review-panel"><div className="review-section-heading"><h2>{month} · 原币损益与费用</h2><button disabled={busy} onClick={()=>void run(async()=>{await post('reports',{month});})}>{report?'保存或复用报告版本':'生成本月草稿'}</button></div><p className="review-muted">金额基于已可核算的范围。费用发生月与平仓分摊月分开；缺费用不能算净盈亏。筛选只作用于下面的明细，顶部汇总按账户/币种的整月口径显示。</p>
       {summaries.length?summaries.map(s=><div className="review-metrics" key={s.account+s.currency}><div><span>已实现毛盈亏 · {s.account}</span><strong>{amount(s.gross,s.currency)}</strong></div><div><span>已实现净盈亏</span><strong>{amount(s.net,s.currency)}</strong></div><div><span>已实现分摊费用</span><strong>{amount(s.fee,s.currency)}</strong></div><div><span>本月发生成交费用 · 全账户</span><strong>{result?.source_fees[s.currency]?.missing?'部分未知':amount(result?.source_fees[s.currency]?.amount,s.currency)}</strong><small>已知部分 {amount(result?.source_fees[s.currency]?.amount,s.currency)}</small></div></div>):<div className="review-empty">没有已可核算的已实现损益。{space==='demo'?'点击“生成合成闭环”体验信号、立案与证据链。':'请导入成交、期初成本与覆盖资料。'}</div>}

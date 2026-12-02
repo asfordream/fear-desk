@@ -6,6 +6,7 @@ import { useTheme } from "next-themes";
 import {
   Activity,
   BookOpenCheck,
+  Compass,
   FileText,
   GitBranch,
   LayoutDashboard,
@@ -36,6 +37,14 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "总览",
     icon: LayoutDashboard,
     match: (p) => p === "/" || p.startsWith("/stocks/"),
+  },
+  {
+    href: "/advisor",
+    label: "开仓决策",
+    shortLabel: "开仓",
+    icon: Compass,
+    match: (p) => p.startsWith("/advisor"),
+    reviewOnly: true,
   },
   {
     href: "/review",
