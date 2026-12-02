@@ -5,11 +5,16 @@ import {
   BarChart3,
   Calculator,
   Calendar,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
+  ExternalLink,
   MessageSquareText,
+  Sparkles,
 } from "lucide-react";
 import type { MonthlyDiagnosis, SymbolMonthlyRow } from "@/lib/monthly-review";
+import { buildMonthlyAiPrompt, copyTextToClipboard } from "@/lib/ai-prompts";
 
 export interface MonthOption {
   month: string;
@@ -75,6 +80,8 @@ export function MonthlyDiagnosisPanel({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [savedKey, setSavedKey] = useState<string>("");
+  const [aiPrompt, setAiPrompt] = useState<string>("");
+  const [copiedAi, setCopiedAi] = useState<boolean>(false);
 
   const storageKey = `feardesk.monthly.notes.${space}.${month}`;
 
@@ -87,6 +94,8 @@ export function MonthlyDiagnosisPanel({
         setNotes({});
       }
       setExpanded({});
+      setAiPrompt("");
+      setCopiedAi(false);
     }, 0);
     return () => clearTimeout(t);
   }, [storageKey]);
@@ -102,6 +111,18 @@ export function MonthlyDiagnosisPanel({
       return next;
     });
     setSavedKey(rowKey);
+  };
+
+  const handleGenerateAiPack = async () => {
+    const prompt = buildMonthlyAiPrompt({
+      month,
+      diagnosis,
+      reportSummaries,
+      notes,
+    });
+    setAiPrompt(prompt);
+    const ok = await copyTextToClipboard(prompt);
+    setCopiedAi(ok);
   };
 
   const toggleExpand = (rowKey: string) => {
@@ -204,18 +225,74 @@ export function MonthlyDiagnosisPanel({
           </p>
         </div>
 
-        {onGenerateReport && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={busy}
-            onClick={onGenerateReport}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            onClick={() => void handleGenerateAiPack()}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
           >
-            <Calculator className="h-3.5 w-3.5" />
-            {hasReport ? "刷新/复算本月月报" : "一键核算本月盈亏"}
+            <Sparkles className="h-3.5 w-3.5" />
+            AI 月度诊断包
           </button>
-        )}
+          {onGenerateReport && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onGenerateReport}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              <Calculator className="h-3.5 w-3.5" />
+              {hasReport ? "刷新/复算本月月报" : "一键核算本月盈亏"}
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* AI 月度诊断包预览抽屉 */}
+      {aiPrompt && (
+        <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3.5 text-xs dark:border-indigo-800/80 dark:bg-indigo-950/30">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-semibold text-indigo-900 dark:text-indigo-200">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              {copiedAi
+                ? "已复制本月 AI 诊断数据包到剪贴板！打开 Gemini 网页端或 Antigravity 按 Cmd+V 即可深度诊断"
+                : "已生成本月 AI 诊断数据包（请点击右侧复制）"}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(aiPrompt);
+                  setCopiedAi(ok);
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-gray-800 dark:text-indigo-300"
+              >
+                {copiedAi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {copiedAi ? "已复制" : "复制内容"}
+              </button>
+              <a
+                href="https://gemini.google.com/app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+              >
+                打开 Gemini 网页端
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setAiPrompt("")}
+                className="rounded-md bg-transparent px-2 py-1 text-[11px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+              >
+                收起
+              </button>
+            </div>
+          </div>
+          <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded border border-indigo-200/70 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+            {aiPrompt}
+          </pre>
+        </div>
+      )}
 
       {/* 4 项核心经营总览卡 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

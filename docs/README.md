@@ -3,7 +3,7 @@
 ## 当前状态
 
 - 主要开发分支：`feardeskreview`。
-- 当前功能版本：[v0.5.5](versions/v0.5.5/README.md)（市场总览紧凑布局重构：顶部双栏截面+走势、单行变化条与默认 20 条分页）；上一版本：[v0.5.4](versions/v0.5.4/PRD.md)。
+- 当前功能版本：[v0.5.6](versions/v0.5.6/README.md)（AI 月度诊断包 & AI 开仓挑刺包：一键复制并直达 Gemini 网页端）；上一版本：[v0.5.5](versions/v0.5.5/README.md)。
 - 本机整合历史：[v0.2.20](versions/v0.2.20/README.md)。完成状态以对应验证记录为准。
 - 交易规则与观察：[v0.3.0需求与方案](versions/v0.3.0/PRD.md)；[原始讨论草稿](features/trading-rules/draft/PRD.md)保留追溯。实际验收状态见该版本验证与发布记录。
 - [观察池整体恐慌值走势](versions/v0.3.5/PRD.md)

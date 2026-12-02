@@ -4,12 +4,16 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Calculator,
+  Check,
   CheckCircle2,
   Compass,
+  Copy,
+  ExternalLink,
   RefreshCw,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { buildAdvisorAiPrompt, copyTextToClipboard } from "@/lib/ai-prompts";
 import {
   calcSpreadMetrics,
   evaluateOptionTree,
@@ -123,6 +127,8 @@ export function OptionAdvisor({
   const [customExit, setCustomExit] = useState("");
   const [checkedRuleIds, setCheckedRuleIds] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState("");
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [copiedAi, setCopiedAi] = useState(false);
 
   const fetchSignal = useCallback(async (rawSym: string) => {
     const clean = rawSym.trim().toUpperCase();
@@ -261,6 +267,53 @@ export function OptionAdvisor({
     setCheckedRuleIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
+  };
+
+  const handleGenerateAiChallenge = async () => {
+    const spreadSummary =
+      activeSpec.needsSpreadCalc && spread.valid
+        ? `卖${shortStrike}P收$${shortPremium}/买${longStrike}P付$${longPremium} ×${contracts}张 | 净Credit $${spread.netCredit.toFixed(2)} (${spread.creditRatioPct.toFixed(1)}%) | 最大亏$${spread.maxLossTotal.toFixed(0)} | 盈亏平衡$${spread.breakeven.toFixed(2)} | 预警线$${spread.alertPrice.toFixed(2)}`
+        : undefined;
+    const computedMaxLoss =
+      activeSpec.needsSpreadCalc && spread.valid
+        ? String(Math.round(spread.maxLossTotal))
+        : maxLoss || "500";
+    const checkedRules = enabledRules
+      .filter((r) => checkedRuleIds.includes(r.id))
+      .map((r) => r.title);
+    const uncheckedRules = enabledRules
+      .filter((r) => !checkedRuleIds.includes(r.id))
+      .map((r) => r.title);
+    const prompt = buildAdvisorAiPrompt({
+      symbol: symbol.trim().toUpperCase() || "UNKNOWN",
+      price: stock?.latest?.price ?? null,
+      fearScore: stock?.latest?.score ?? null,
+      form: stock?.latest?.form,
+      assessment: stock?.latest?.assessment,
+      earningsText:
+        stock?.earningsInfo?.date ||
+        stock?.earningsInfo?.status ||
+        "未知",
+      gates: {
+        liquidity: liquidityOk,
+        ivReadable,
+        noEarnings: noEarningsBeforeExpiry,
+        baseline: riskAcceptable,
+      },
+      branchLabel: decision.branchLabel,
+      strategyName: activeSpec.name,
+      direction: activeSpec.direction,
+      holdingPeriod: holdingPeriod.trim() || "45 DTE",
+      maxLoss: computedMaxLoss,
+      spreadSummary,
+      thesis,
+      exitPlan: customExit.trim() || activeSpec.defaultExitPlan,
+      checkedRules,
+      uncheckedRules,
+    });
+    setAiPrompt(prompt);
+    const ok = await copyTextToClipboard(prompt);
+    setCopiedAi(ok);
   };
 
   const handleSave = async () => {
@@ -912,16 +965,71 @@ export function OptionAdvisor({
           <span className="text-xs text-gray-500 dark:text-gray-400">
             已勾选 {checkedRuleIds.length}/{enabledRules.length} 条交易规则 · 将自动定格当前 FearDesk 信号快照
           </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleSave()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            {busy ? "正在保存档案..." : `保存「${activeSpec.name.split("（")[0]}」开仓档案`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleGenerateAiChallenge()}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+            >
+              <Sparkles className="h-4 w-4" />
+              AI 开仓挑刺包
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSave()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {busy ? "正在保存档案..." : `保存「${activeSpec.name.split("（")[0]}」开仓档案`}
+            </button>
+          </div>
         </div>
+
+        {aiPrompt && (
+          <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3.5 text-xs dark:border-indigo-800/80 dark:bg-indigo-950/30">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold text-indigo-900 dark:text-indigo-200">
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                {copiedAi
+                  ? "已复制开仓前反方挑刺包！打开 Gemini 网页端或 Antigravity 按 Cmd+V 即可体检风险"
+                  : "已生成开仓前反方挑刺包（请点击右侧复制）"}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(aiPrompt);
+                    setCopiedAi(ok);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-gray-800 dark:text-indigo-300"
+                >
+                  {copiedAi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedAi ? "已复制" : "复制内容"}
+                </button>
+                <a
+                  href="https://gemini.google.com/app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                >
+                  打开 Gemini 网页端
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setAiPrompt("")}
+                  className="rounded-md bg-transparent px-2 py-1 text-[11px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                >
+                  收起
+                </button>
+              </div>
+            </div>
+            <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded border border-indigo-200/70 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+              {aiPrompt}
+            </pre>
+          </div>
+        )}
       </section>
     </div>
   );
