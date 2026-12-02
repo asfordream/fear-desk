@@ -1,6 +1,7 @@
-export const APP_VERSION='0.4.0';
-export const DEVELOPMENT_RELEASE={version:APP_VERSION,status:'released',title:'Flowbite Admin Dashboard 全站亮/暗双主题重构与 Capacitor 底座',limits:['Capacitor 原生 iOS/Android 编译打包按需在原生环境中触发。']} as const;
+export const APP_VERSION='0.5.0';
+export const DEVELOPMENT_RELEASE={version:APP_VERSION,status:'released',title:'复盘总览核心闭环：期权策略决策树、五格算账卡与交易规则联动',limits:['富途 OpenD 网页端一键拉取与月度自动分策略诊断报告将在 v0.5.1 落地。']} as const;
 export const RELEASES=[
+ {version:'0.5.0',date:'2026-12-02',title:'复盘总览核心闭环：期权策略决策树、五格算账卡与交易规则联动',changes:['本机 /review 取消临时密码链接解锁门槛，默认直接进入「真实 · 本人资料」当前自然月。','基于《S1 期权进阶课》落地「期权策略决策树」（含 BPS 牛差、CSP、Covered Call、Wheel 轮子、Call 价差/LEAPS、Bear Put 对冲、正股 DCA 与不交易），自动联动 FearDesk 恐慌分与财报窗口。','内置「价差盈亏比五格计算卡」，自动测算净 Credit、最大亏损、盈亏平衡、安全垫、ROC、保本胜率并校验 50%–65% 甜蜜带与 75%+ 禁区。','开仓前直接联动勾选左侧 /rules 启用交易规则，卖出复盘后支持一键提炼新规则直接回写至 /rules。'],limits:['富途 OpenD 网页端一键拉取与月度自动分策略诊断报告规划在 v0.5.1。']},
  {version:'0.4.0',date:'2026-12-02',title:'Flowbite Admin Dashboard 全站亮/暗双主题重构与 Capacitor 底座',changes:['全站 7 页统一升级为 Flowbite Admin Dashboard 风格：PC 端固定顶栏 + 左侧可折叠侧边栏，手机端顶栏 + 滑出式抽屉菜单 + 底部安全区与 ≥44px 交互热区。','接入 next-themes 亮色 / 暗色双主题一键切换，主色统一为经典科技蓝（blue-600/700）并完整保留红涨绿跌金融语义。','移除各页面重复手写的顶部导航栏，统一全局 CSS 语义变量，同时将服务监控台（/monitor）纳入内置收盘日报调度观测。','初始化 Capacitor 原生打包底座配置（capacitor.config.json），预留 PC Web + 手机 H5 + 原生 App 三端统一样式扩展能力。'],limits:['本轮专注本地 Web/H5 验收与 Capacitor 底座配置，不触发云端生产部署。']},
  {version:'0.3.10',date:'2026-12-01',title:'解绑 GPT 登录、行情限流兜底与飞书多机器人管理',changes:['移除 ChatGPT 登录强依赖，实现本机免登录直接访问，保留跨站写入校验。','复盘总览入口支持通过 NEXT_PUBLIC_ENABLE_REVIEW 环境变量按环境开关（本机默认开启，云端可关闭），并优化 Python 核算服务异常时的降级提示。','Yahoo Finance 行情接口增加 429/5xx 指数退避重试，并在限流时自动降级到 Stooq 备用日线数据源。','收盘日报新增飞书多机器人数据库持久化管理与推送总开关，支持网页端新增、启停、删除机器人及直接手动推送。'],limits:['Stooq 备用源仅用于日线兜底；云端部署需按需配置独立鉴权。']},
  {version:'0.3.9',date:'2026-11-24',title:'本地收盘日报改为中午12点',changes:['本地收盘日报在北京时间周一至周六中午12点自动生成并推送。'],limits:['定时送达以实际飞书回执为准。']},

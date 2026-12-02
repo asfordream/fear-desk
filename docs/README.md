@@ -3,7 +3,7 @@
 ## 当前状态
 
 - 主要开发分支：`feardeskreview`。
-- 当前功能版本：[v0.4.0](versions/v0.4.0/PRD.md)（Flowbite Admin Dashboard 全站亮/暗双主题重构 + Capacitor 底座）；上一版本：[v0.3.9](versions/v0.3.9/README.md)。
+- 当前功能版本：[v0.5.0](versions/v0.5.0/PRD.md)（复盘总览核心闭环：期权策略决策树 + 五格算账卡 + 规则联动）；上一版本：[v0.4.0](versions/v0.4.0/PRD.md)。
 - 本机整合历史：[v0.2.20](versions/v0.2.20/README.md)。完成状态以对应验证记录为准。
 - 交易规则与观察：[v0.3.0需求与方案](versions/v0.3.0/PRD.md)；[原始讨论草稿](features/trading-rules/draft/PRD.md)保留追溯。实际验收状态见该版本验证与发布记录。
 - [观察池整体恐慌值走势](versions/v0.3.5/PRD.md)

@@ -1,5 +1,10 @@
 'use client';
 import {useCallback,useEffect,useState,useRef} from 'react';
+import {OptionAdvisor,type AdvisorDraftPayload,type WatchRuleItem} from '@/components/option-advisor';
+
+function currentShanghaiMonth(){
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
+}
 
 type Identity={provider:string;market:string;asset_type:string;symbol:string};
 type Signal={id:string;identity:Identity;source:string;source_ref:string;source_hash:string;generated_at:string;data_at:string;recorded_at:string;rule_version:string;trigger:string;indicators:Record<string,{value:string;unit:string}>};
@@ -20,9 +25,11 @@ const fieldLabels:Record<string,string>={account:'账户脱敏键',strategy:'策
 
 export default function ReviewDesk(){
   const loadSerial=useRef(0);
-  const [space,setSpace]=useState<'demo'|'live'>('demo'),[month,setMonth]=useState('2026-08'),[data,setData]=useState<Overview|null>(null);
+  const [space,setSpace]=useState<'demo'|'live'>('live'),[month,setMonth]=useState(()=>currentShanghaiMonth()),[data,setData]=useState<Overview|null>(null);
   const [csrf,setCsrf]=useState(''),[locked,setLocked]=useState(true),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [tab,setTab]=useState('overview'),[selected,setSelected]=useState<string|null>(null),[selectedDate,setSelectedDate]=useState(''),[account,setAccount]=useState(''),[currency,setCurrency]=useState(''),[market,setMarket]=useState('');
+  const [tab,setTab]=useState('advisor'),[selected,setSelected]=useState<string|null>(null),[selectedDate,setSelectedDate]=useState(''),[account,setAccount]=useState(''),[currency,setCurrency]=useState(''),[market,setMarket]=useState('');
+  const [initialSymbol,setInitialSymbol]=useState<string>('NVDA');
+  const [watchRules,setWatchRules]=useState<WatchRuleItem[]>([]);
   const [evidence,setEvidence]=useState<Evidence|null>(null),[editor,setEditor]=useState<Plan|null>(null),[signalId,setSignalId]=useState<string|null>(null),[recall,setRecall]=useState(''),[review,setReview]=useState('');
   const [allocationFill,setAllocationFill]=useState(''),[allocationQty,setAllocationQty]=useState(''),[revisionReason,setRevisionReason]=useState(''),[checks,setChecks]=useState<Record<string,{status:string;evidence:string}>>({});
   const [importText,setImportText]=useState(''),[documentKind,setDocumentKind]=useState('opening'),[documentVersion,setDocumentVersion]=useState('0');
@@ -31,12 +38,13 @@ export default function ReviewDesk(){
     const r=await fetch('/api/review/v1/'+path,{method:payload===undefined?'GET':'POST',credentials:'same-origin',headers:payload===undefined?{}:{'content-type':'application/json','x-review-csrf':csrf},body:payload===undefined?undefined:JSON.stringify(payload)});
     const body=await r.json() as {data:T;error?:{message?:string}};if(!r.ok){if(r.status===401)setLocked(true);throw new Error(body.error?.message??'请求失败');}return body.data;
   },[csrf]);
-  const load=useCallback(async()=>{const id=++loadSerial.current;setLoading(true);try{const value=await api<Overview>(`${space}/overview?month=${month}`);if(id===loadSerial.current){setData(value);setError('');}}catch(e){if(id===loadSerial.current)setError(e instanceof Error?e.message:'加载失败');}finally{if(id===loadSerial.current)setLoading(false);}},[api,space,month]);
+  const load=useCallback(async()=>{const id=++loadSerial.current;setLoading(true);try{const [value,wr]=await Promise.all([api<Overview>(`${space}/overview?month=${month}`),api<{rules:WatchRuleItem[]}>('live/watch-rules').catch(()=>({rules:[]}))]);if(id===loadSerial.current){setData(value);setWatchRules(wr.rules??[]);setError('');}}catch(e){if(id===loadSerial.current)setError(e instanceof Error?e.message:'加载失败');}finally{if(id===loadSerial.current)setLoading(false);}},[api,space,month]);
   useEffect(()=>{let active=true;void (async()=>{
     const key=new URLSearchParams(window.location.hash.slice(1)).get('local');
-    if(new URLSearchParams(window.location.search).has('symbol'))setTab('signals');
+    const symParam=new URLSearchParams(window.location.search).get('symbol');
+    if(symParam){setInitialSymbol(symParam.toUpperCase());setTab('advisor');}
     if(key)window.history.replaceState(null,'',window.location.pathname+window.location.search);
-    try{const r=await fetch('/api/review/v1/session',{method:key?'POST':'GET',credentials:'same-origin',headers:key?{'content-type':'application/json'}:{},body:key?JSON.stringify({capability:key}):undefined});const b=await r.json() as {data:{csrf:string};error?:{message?:string}};if(!r.ok)throw new Error(b.error?.message??'请从本机启动链接打开');if(active){setCsrf(b.data.csrf);setLocked(false);}}catch(e){if(active){setError(e instanceof Error?e.message:'连接失败');setLoading(false);}}
+    try{const r=await fetch('/api/review/v1/session',{method:key?'POST':'GET',credentials:'same-origin',headers:key?{'content-type':'application/json'}:{},body:key?JSON.stringify({capability:key}):undefined});const b=await r.json() as {data:{csrf:string};error?:{message?:string}};if(!r.ok)throw new Error(b.error?.message??'请确认本机 5191/18761 服务运行正常');if(active){setCsrf(b.data.csrf);setLocked(false);}}catch(e){if(active){setError(e instanceof Error?e.message:'连接失败');setLoading(false);}}
   })();return ()=>{active=false;};},[]);
   useEffect(()=>{if(!locked)void load();},[locked,load]);
   const run=async(task:()=>Promise<void>,refresh=true)=>{setBusy(true);setError('');setNotice('');try{await task();if(refresh)await load();}catch(e){setError(e instanceof Error?e.message:'操作失败');}finally{setBusy(false);}};
@@ -56,7 +64,48 @@ export default function ReviewDesk(){
   const fills=(data?.fills??[]).filter(f=>(!account||f.account===account)&&(!currency||f.currency===currency)&&(!market||f.market===market)&&(!selectedDate||f.trade_date.slice(0,10)===selectedDate));
   const rules=(data?.rules??[]).filter(r=>r.enabled&&plan&&Object.entries(r.conditions).every(([k,v])=>(plan.identity as Record<string,string>)[k]===v||plan[k]===v));
   const summaries=(result?.summary??[]).filter(s=>(!account||s.account===account)&&(!currency||s.currency===currency));
-  const changeSpace=(next:'demo'|'live')=>{loadSerial.current++;setSpace(next);setData(null);setSelected(null);setEditor(null);setEvidence(null);setSignalId(null);setSelectedDate('');setAccount('');setCurrency('');setMarket('');setMonth(next==='demo'?'2026-08':'2026-09');};
+  const changeSpace=(next:'demo'|'live')=>{loadSerial.current++;setSpace(next);setData(null);setSelected(null);setEditor(null);setEvidence(null);setSignalId(null);setSelectedDate('');setAccount('');setCurrency('');setMarket('');setMonth(next==='demo'?'2026-08':currentShanghaiMonth());};
+  const saveAdvisorCase=async(payload:AdvisorDraftPayload)=>{
+    await run(async()=>{
+      let savedSigId:string|null=null;
+      const latest=payload.signalSnapshot?.latest;
+      if(latest){
+        const sig={identity:{provider:'futu',market:'US',asset_type:payload.assetType,symbol:'US.'+payload.symbol},source:'FearDesk · 期权决策向导快照',source_ref:`/stocks/${payload.symbol}`,generated_at:payload.signalSnapshot?.updated_at??new Date().toISOString(),data_at:latest.date,data_time_precision:'day',market_timezone:'America/New_York',rule_version:String(latest.version),trigger:`${payload.branchLabel} → ${payload.strategyName}`,indicators:{fear:{value:String(latest.score??'未知'),unit:'points'}},content:{latest,earningsInfo:payload.signalSnapshot?.earningsInfo}};
+        const s=await post<Signal>('signals',{signal:sig});
+        savedSigId=s.id;
+      }
+      const checkedNames=watchRules.filter(r=>payload.checkedWatchRuleIds.includes(r.id)).map(r=>r.title);
+      const newPlan:Plan={
+        identity:{provider:'futu',market:'US',asset_type:payload.assetType,symbol:'US.'+payload.symbol},
+        account:payload.account,
+        strategy:payload.strategyCode,
+        direction:payload.direction,
+        thesis:payload.thesis+(payload.spreadSummary?`\n【五格算账】${payload.spreadSummary}`:'')+(checkedNames.length?`\n【已核对规则(${checkedNames.length})】${checkedNames.join('；')}`:''),
+        expectation:payload.expectation,
+        holding_period:payload.holdingPeriod,
+        quantity:payload.quantity,
+        quantity_unit:payload.assetType==='OPTION'?'contracts':'shares',
+        price_basis:latest?`现价 $${latest.price.toFixed(2)}`:'手工记录',
+        budget_currency:'USD',
+        max_loss:payload.maxLoss,
+        invalidation:payload.stopLoss,
+        take_profit:payload.takeProfit,
+        stop_loss:payload.stopLoss,
+        exit_plan:payload.exitPlan,
+      };
+      const c=await post<Case>('cases',{plan:newPlan,signal_id:savedSigId});
+      setSelected(c.id);setEditor(null);setTab('cases');
+      setNotice(`已保存「${payload.symbol} · ${payload.strategyName.split('（')[0]}」开仓档案（已定格当时信号与规则核对）。`);
+    });
+  };
+  const promoteToWatchRules=async(title:string,text:string)=>{
+    if(!title.trim()||!text.trim())return;
+    await run(async()=>{
+      await api('live/watch-rules',{action:'save',kind:'manual',title:title.trim().slice(0,80),text:text.trim().slice(0,2000)});
+      setRuleText('');setRuleAction('');setRuleVerify('');
+      setNotice(`已提炼新规则「${title.trim()}」并直接写入左侧「交易规则与观察（/rules）」！`);
+    });
+  };
   const snapshotFromMarket=async()=>{
     const symbol=new URLSearchParams(window.location.search).get('symbol');if(!symbol)return;
     const r=await fetch(`/api/stocks/${encodeURIComponent(symbol)}`);const b=await r.json() as {data:{latest:{date:string;version:string;score:number|null};updated_at:string;earningsInfo:unknown}};if(!r.ok||!b.data?.latest)throw new Error('无法取得已保存的恐慌信号，请先打开标的页面核对');
@@ -70,8 +119,9 @@ export default function ReviewDesk(){
     {locked?<section className="review-panel"><h2>本机复盘入口尚未解锁</h2><p>使用项目内 <code>npm run review:local</code> 启动两服务，并从启动入口打开网页。会话仅在本机有效。</p><p>原始资料和私人数据库保留在本机。</p></section>:<>
     <section className="review-filters" aria-label="复盘筛选"><label>空间<select disabled={busy} value={space} onChange={e=>changeSpace(e.target.value as 'demo'|'live')}><option value="demo">示例 · 合成数据</option><option value="live">真实 · 本人资料</option></select></label><label>月份<input type="month" min="2026-01" disabled={busy} value={month} onChange={e=>{if(e.target.value){loadSerial.current++;setData(null);setMonth(e.target.value);setSelectedDate('');}}}/></label><label>账户<select value={account} onChange={e=>setAccount(e.target.value)}><option value="">全部</option>{[...new Set(data?.fills.map(f=>f.account))].map(x=><option key={x}>{x}</option>)}</select></label><label>币种<select value={currency} onChange={e=>setCurrency(e.target.value)}><option value="">全部原币</option>{[...new Set(data?.fills.map(f=>f.currency))].map(x=><option key={x}>{x}</option>)}</select></label><label>市场<select value={market} onChange={e=>setMarket(e.target.value)}><option value="">全部</option>{[...new Set(data?.fills.map(f=>f.market))].map(x=><option key={x}>{x}</option>)}</select></label></section>
     <div className="review-quality"><strong>{space==='demo'?'合成演练，不计入真实账本':'真实空间 · 资料不齐时保留缺口'}</strong><span>OpenD：{data?.capabilities.opend==='REACHABLE'?'本机可达':'本机未可达'} · 自动采集尚未启用</span><span>{report?`报告 ${result?.status} · 本人尚未审阅`:'尚无本月报告'}</span><span>未实现盈亏：未取得历史估值</span></div>
-    <nav className="review-tabs" aria-label="复盘分区">{[['overview','损益与日历'],['signals','信号与标的'],['cases','交易档案'],['rules','经验库'],['jobs','月报与任务'],['imports','资料导入']].map(([id,label])=><button className={tab===id?'active':'secondary'} key={id} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+    <nav className="review-tabs" aria-label="复盘分区">{[['advisor','开仓决策 · 期权向导'],['overview','损益与日历'],['cases','交易档案与复盘'],['signals','信号与标的'],['rules','经验库'],['jobs','月报与任务'],['imports','资料导入']].map(([id,label])=><button className={tab===id?'active':'secondary'} key={id} onClick={()=>setTab(id)}>{label}</button>)}</nav>
     {loading&&<p role="status">正在读取本机资料…</p>}
+    {tab==='advisor'&&<OptionAdvisor initialSymbol={initialSymbol} watchRules={watchRules} busy={busy} onSaveCase={saveAdvisorCase}/>}
     {tab==='overview'&&<>
       <section className="review-panel"><div className="review-section-heading"><h2>{month} · 原币损益与费用</h2><button disabled={busy} onClick={()=>void run(async()=>{await post('reports',{month});})}>{report?'保存或复用报告版本':'生成本月草稿'}</button></div><p className="review-muted">金额基于已可核算的范围。费用发生月与平仓分摊月分开；缺费用不能算净盈亏。筛选只作用于下面的明细，顶部汇总按账户/币种的整月口径显示。</p>
       {summaries.length?summaries.map(s=><div className="review-metrics" key={s.account+s.currency}><div><span>已实现毛盈亏 · {s.account}</span><strong>{amount(s.gross,s.currency)}</strong></div><div><span>已实现净盈亏</span><strong>{amount(s.net,s.currency)}</strong></div><div><span>已实现分摊费用</span><strong>{amount(s.fee,s.currency)}</strong></div><div><span>本月发生成交费用 · 全账户</span><strong>{result?.source_fees[s.currency]?.missing?'部分未知':amount(result?.source_fees[s.currency]?.amount,s.currency)}</strong><small>已知部分 {amount(result?.source_fees[s.currency]?.amount,s.currency)}</small></div></div>):<div className="review-empty">没有已可核算的已实现损益。{space==='demo'?'点击“生成合成闭环”体验信号、立案与证据链。':'请导入成交、期初成本与覆盖资料。'}</div>}
@@ -104,7 +154,7 @@ export default function ReviewDesk(){
           <details><summary>版本与经验检查时间线</summary>{current.plans.map(p=><article key={p.number}><h4>计划 v{p.number} · {p.recorded_at}</h4><p>{p.reason} · {p.plan.thesis} · 风险 {amount(p.plan.max_loss,p.plan.budget_currency)}</p><p>有效时间 {p.effective_at}</p>{p.checks.map(c=><p key={c.rule.id}>经验 v{c.rule.version}：{c.rule.action} / {c.response.status} / {c.response.evidence}</p>)}</article>)}</details>
           <details><summary>补充复盘与事后回忆</summary><p>问题参考：判断、策略、执行、风控、改进。无需先回答才能查看账务。</p>{current.review.map((r,i)=><article key={i}><small>{r.recorded_at} · {r.confirmed?'本人已确认':'未确认'}</small>{r.entries.map((e,n)=><p key={n}>{e.text} / 证据 {e.evidence_ids.join(', ')}</p>)}</article>)}<textarea aria-label="补充复盘" rows={3} value={review} onChange={e=>setReview(e.target.value)} placeholder="记录执行差异及下一次具体动作"/><button disabled={busy||!review.trim()||!current.plans.length} onClick={()=>void run(async()=>{await post(`cases/${current.id}/review`,{expected_version:current.version,entries:[{text:review,evidence_ids:[`plan:${saved?.number}`,...current.allocations.map(a=>a.fill_id)]}],confirmed:true});setReview('');})}>本人确认并保存复盘</button>
           {current.recalls.map((r,i)=><p key={i}>事后回忆 · {r.recorded_at}：{r.text}</p>)}<textarea aria-label="事后回忆" rows={2} value={recall} onChange={e=>setRecall(e.target.value)} placeholder="无原始记录时，回忆单独保存"/><button className="secondary" disabled={busy||!recall.trim()} onClick={()=>void run(async()=>{await post(`cases/${current.id}/recall`,{expected_version:current.version,text:recall});setRecall('');})}>保存为事后回忆</button></details>
-          <details><summary>从此案例提炼经验</summary><label>问题<input value={ruleText} onChange={e=>setRuleText(e.target.value)}/></label><label>下一次具体动作<input value={ruleAction} onChange={e=>setRuleAction(e.target.value)}/></label><label>验证方式<input value={ruleVerify} onChange={e=>setRuleVerify(e.target.value)}/></label><button disabled={busy} onClick={()=>void run(async()=>{await post('rules',{rule:{problem:ruleText,action:ruleAction,verification:ruleVerify,enabled:false,conditions:{strategy:plan?.strategy},source_case_ids:[current.id]}});setTab('rules');})}>保存为待确认经验</button></details>
+          <details><summary>从此案例提炼新规则（支持直接回写左侧 /rules）</summary><label>发现的问题<input value={ruleText} onChange={e=>setRuleText(e.target.value)} placeholder="例如：财报前 5 天卖 Put 被跳空击穿"/></label><label>下一次具体动作（规则标题）<input value={ruleAction} onChange={e=>setRuleAction(e.target.value)} placeholder="例如：到期日前有财报严禁开 BPS/CSP"/></label><label>验证方式<input value={ruleVerify} onChange={e=>setRuleVerify(e.target.value)} placeholder="例如：开仓前核对 FearDesk 财报日历"/></label><div className="review-actions"><button disabled={busy||!ruleAction.trim()} onClick={()=>void promoteToWatchRules(ruleAction,`${ruleText?`问题：${ruleText}；`:''}动作：${ruleAction}${ruleVerify?`；验证：${ruleVerify}`:''}`)}>一键写入左侧「交易规则（/rules）」</button><button className="secondary" disabled={busy} onClick={()=>void run(async()=>{await post('rules',{rule:{problem:ruleText,action:ruleAction,verification:ruleVerify,enabled:false,conditions:{strategy:plan?.strategy},source_case_ids:[current.id]}});setTab('rules');})}>仅存为档案经验</button></div></details>
         </>}
         {editor&&<><p>{signalId?'来自已保存信号快照':'手工标的 · 来源未记录'}。草稿可不填完；确认前必须核对。当前表单用于普通股；期权多腿立案界面尚未实现。</p><div className="review-form">{Object.keys(editor.identity).map(k=><label key={k}>{({provider:'提供方',market:'市场',asset_type:'资产类型',symbol:'证券代码'} as Record<string,string>)[k]}<input value={(editor.identity as Record<string,string>)[k]} readOnly={!!signalId} onChange={e=>setEditor({...editor,identity:{...editor.identity,[k]:e.target.value}})}/></label>)}{Object.entries(fieldLabels).map(([k,label])=><label key={k}>{label}<input value={String(editor[k]??'')} onChange={e=>setEditor({...editor,[k]:e.target.value})}/></label>)}</div>{current&&<label>修订原因<input value={revisionReason} onChange={e=>setRevisionReason(e.target.value)}/></label>}<div className="review-actions"><button disabled={busy} onClick={current?update:create}>{current?'保存修订草稿':'保存草稿'}</button><button className="secondary" onClick={()=>setEditor(null)}>关闭编辑</button></div></>}
       </section>}
