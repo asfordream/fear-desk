@@ -1,14 +1,31 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { resolve, dirname } from 'node:path';
+import { resolve } from 'node:path';
 import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
 import net from 'node:net';
 import {migrateLocalSignals} from './local-signal-migrations.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = resolve(process.env.REVIEW_LEDGER_PROJECT ?? resolve(root, 'review-ledger'));
 const localRuntime = await readFile(resolve(root,'.sites-runtime/local-daily/config.json'),'utf8').then(JSON.parse).catch(()=>({}));
-const python = process.env.REVIEW_PYTHON ?? localRuntime.reviewPython ?? resolve(source, '.venv/bin/python');
+async function resolveReviewPython() {
+  const candidates = [
+    process.env.REVIEW_PYTHON,
+    localRuntime.reviewPython,
+    resolve(source, '.venv/bin/python'),
+    '/opt/anaconda3/bin/python3',
+    'python3',
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    try {
+      if (bin.startsWith('/')) await access(bin);
+      execFileSync(bin, ['-c', 'import fastapi, uvicorn'], { stdio: 'ignore', timeout: 3000 });
+      return bin;
+    } catch {}
+  }
+  return resolve(source, '.venv/bin/python');
+}
+const python = await resolveReviewPython();
 const state = resolve(process.env.REVIEW_STATE ?? resolve(root, '.review-state'));
 let brokerPython=process.env.REVIEW_BROKER_PYTHON;
 if(!brokerPython){
@@ -23,13 +40,23 @@ if (!brokerPython) {
 const webPort = Number(process.env.REVIEW_WEB_PORT ?? 5191);
 const servicePort = Number(process.env.REVIEW_SERVICE_PORT ?? 18761);
 if (![webPort, servicePort].every(p => Number.isInteger(p) && p >= 1024 && p <= 65535) || webPort === servicePort) throw new Error('无效服务端口');
-await access(resolve(source, 'src/review/accounting.py')); await access(python);
+await access(resolve(source, 'src/review/accounting.py'));
+if (python.startsWith('/')) await access(python);
 for (const port of [webPort, servicePort]) {
   await new Promise((ok, fail) => { const server = net.createServer(); server.once('error', () => fail(new Error(`端口 ${port} 已占用；没有停止或修改旧服务`))); server.listen(port, '127.0.0.1', () => server.close(ok)); });
 }
 await mkdir(state, { recursive: true, mode: 0o700 });
-const migration = await migrateLocalSignals(root);
-if (migration.applied) console.log(`本地信号数据库已备份并升级 ${migration.applied} 项结构迁移。`);
+try {
+  const migration = await migrateLocalSignals(root);
+  if (migration.applied) console.log(`本地信号数据库已备份并升级 ${migration.applied} 项结构迁移。`);
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('本地信号数据库结构不是已知的完整版本')) {
+    console.warn(`[warn] ${message}；继续以现有本地信号数据库启动。`);
+  } else {
+    throw error;
+  }
+}
 const bootstrap = randomBytes(32).toString('hex');
 const serviceToken = randomBytes(32).toString('hex');
 const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED:'1', NODE_USE_SYSTEM_CA:'1', NODE_EXTRA_CA_CERTS:'/etc/ssl/cert.pem', ...(brokerPython?{REVIEW_BROKER_PYTHON:brokerPython}:{}), PYTHONPATH: [resolve(source, 'src'), resolve(root, 'local-review')].join(':'), REVIEW_BOOTSTRAP: bootstrap,

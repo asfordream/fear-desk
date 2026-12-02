@@ -135,7 +135,7 @@ p{font-size:14px;line-height:1.65;color:var(--desk-muted)}
 .brand{font-size:24px;font-weight:750;letter-spacing:-1px;display:flex;align-items:center;gap:10px;min-height:44px}
 .brand svg{color:var(--desk-accent)}
 .topbar nav{display:flex;gap:28px;align-self:stretch;align-items:center;font-size:14px;font-weight:550;color:var(--desk-muted)}
-.topbar nav a{min-height:44px;display:flex;align-items:center;position:relative}
+.topbar nav a{min-height:44px;display:flex;align-items:center;position:relative;white-space:nowrap}
 .topbar nav a.selected{color:var(--desk-accent)}
 .topbar nav a.selected:after{content:"";position:absolute;bottom:-14px;left:0;right:0;height:3px;background:var(--desk-accent)}
 .topbar nav a:hover{color:var(--desk-accent)}

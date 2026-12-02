@@ -39,7 +39,7 @@ function StatusBadge({ status }: { status: HealthStatus }) {
   const current = map[status] ?? map.unknown;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${current.badge}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${current.badge}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${current.dot}`} />
       {current.label}
@@ -136,9 +136,11 @@ export function MonitorDesk({
   };
 
   useEffect(() => {
-    if (!initialData) {
+    if (initialData) return;
+    const timer = setTimeout(() => {
       void fetchSnapshot();
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [initialData, fetchSnapshot]);
 
   useEffect(() => {
@@ -280,7 +282,7 @@ export function MonitorDesk({
                   className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900">
                         {db.name}
                       </div>
