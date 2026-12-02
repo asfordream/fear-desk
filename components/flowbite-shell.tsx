@@ -21,6 +21,12 @@ import {
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/releases";
 
+interface SubNavItem {
+  href: string;
+  label: string;
+  tab: string;
+}
+
 interface NavItem {
   href: string;
   label: string;
@@ -28,6 +34,7 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   match: (pathname: string) => boolean;
   reviewOnly?: boolean;
+  children?: SubNavItem[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -53,6 +60,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: BookOpenCheck,
     match: (p) => p.startsWith("/review"),
     reviewOnly: true,
+    children: [
+      { href: "/review?tab=cases", label: "交易档案与复盘", tab: "cases" },
+      { href: "/review?tab=overview", label: "损益与日历", tab: "overview" },
+      { href: "/review?tab=monthly", label: "月度整体复盘", tab: "monthly" },
+      { href: "/review?tab=imports", label: "富途同步与导入", tab: "imports" },
+    ],
   },
   {
     href: "/reports",
@@ -92,14 +105,25 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [reviewTab, setReviewTab] = useState("cases");
 
   const showReview = process.env.NEXT_PUBLIC_ENABLE_REVIEW !== "false";
   const items = NAV_ITEMS.filter((item) => !item.reviewOnly || showReview);
   const activeItem = items.find((item) => item.match(pathname)) ?? items[0];
 
   useEffect(() => {
+    const syncTab = () => {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t) setReviewTab(t);
+      else setReviewTab("cases");
+    };
+    const onTabEvent = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail) setReviewTab(detail);
+    };
     const timer = setTimeout(() => {
       setMounted(true);
+      syncTab();
       try {
         if (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1") {
           setCollapsed(true);
@@ -108,8 +132,14 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
         // ignore storage errors
       }
     }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+    window.addEventListener("feardesk:review-tab", onTabEvent);
+    window.addEventListener("popstate", syncTab);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("feardesk:review-tab", onTabEvent);
+      window.removeEventListener("popstate", syncTab);
+    };
+  }, [pathname]);
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -218,26 +248,48 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
             const Icon = item.icon;
             const active = item.match(pathname);
             return (
-              <a
-                key={item.href}
-                href={item.href}
-                title={collapsed ? item.label : undefined}
-                aria-current={active ? "page" : undefined}
-                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                    : "text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
-                } ${collapsed ? "justify-center px-0" : ""}`}
-              >
-                <Icon
-                  className={`h-5 w-5 shrink-0 ${
+              <div key={item.href}>
+                <a
+                  href={item.href}
+                  title={collapsed ? item.label : undefined}
+                  aria-current={active && !item.children ? "page" : undefined}
+                  className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                     active
-                      ? "text-blue-600 dark:text-blue-400"
-                      : "text-gray-500 dark:text-gray-400"
-                  }`}
-                />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </a>
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                      : "text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
+                  } ${collapsed ? "justify-center px-0" : ""}`}
+                >
+                  <Icon
+                    className={`h-5 w-5 shrink-0 ${
+                      active
+                        ? "text-blue-600 dark:text-blue-400"
+                        : "text-gray-500 dark:text-gray-400"
+                    }`}
+                  />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
+                </a>
+                {!collapsed && item.children && (
+                  <div className="ml-5 mt-1 space-y-0.5 border-l border-gray-200 pl-3 dark:border-gray-700">
+                    {item.children.map((sub) => {
+                      const subActive = active && reviewTab === sub.tab;
+                      return (
+                        <a
+                          key={sub.href}
+                          href={sub.href}
+                          aria-current={subActive ? "page" : undefined}
+                          className={`flex min-h-9 items-center rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                            subActive
+                              ? "bg-blue-600 text-white shadow-xs"
+                              : "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+                          }`}
+                        >
+                          {sub.label}
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
@@ -288,26 +340,49 @@ export function FlowbiteShell({ children }: { children: React.ReactNode }) {
                 const Icon = item.icon;
                 const active = item.match(pathname);
                 return (
-                  <a
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                      active
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                        : "text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
-                    }`}
-                  >
-                    <Icon
-                      className={`h-5 w-5 shrink-0 ${
+                  <div key={item.href}>
+                    <a
+                      href={item.href}
+                      onClick={() => setMobileOpen(false)}
+                      aria-current={active && !item.children ? "page" : undefined}
+                      className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                         active
-                          ? "text-blue-600 dark:text-blue-400"
-                          : "text-gray-500 dark:text-gray-400"
+                          ? "bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                          : "text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
                       }`}
-                    />
-                    <span>{item.label}</span>
-                  </a>
+                    >
+                      <Icon
+                        className={`h-5 w-5 shrink-0 ${
+                          active
+                            ? "text-blue-600 dark:text-blue-400"
+                            : "text-gray-500 dark:text-gray-400"
+                        }`}
+                      />
+                      <span>{item.label}</span>
+                    </a>
+                    {item.children && (
+                      <div className="ml-5 mt-1 space-y-0.5 border-l border-gray-200 pl-3 dark:border-gray-700">
+                        {item.children.map((sub) => {
+                          const subActive = active && reviewTab === sub.tab;
+                          return (
+                            <a
+                              key={sub.href}
+                              href={sub.href}
+                              onClick={() => setMobileOpen(false)}
+                              aria-current={subActive ? "page" : undefined}
+                              className={`flex min-h-10 items-center rounded-md px-3 py-2 text-xs font-medium transition-colors ${
+                                subActive
+                                  ? "bg-blue-600 text-white shadow-xs"
+                                  : "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+                              }`}
+                            >
+                              {sub.label}
+                            </a>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </nav>

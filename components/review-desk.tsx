@@ -39,13 +39,30 @@ export default function ReviewDesk(){
     const body=await r.json() as {data:T;error?:{message?:string}};if(!r.ok){if(r.status===401)setLocked(true);throw new Error(body.error?.message??'请求失败');}return body.data;
   },[csrf]);
   const load=useCallback(async()=>{const id=++loadSerial.current;setLoading(true);try{const value=await api<Overview>(`${space}/overview?month=${month}`);if(id===loadSerial.current){setData(value);setError('');}}catch(e){if(id===loadSerial.current)setError(e instanceof Error?e.message:'加载失败');}finally{if(id===loadSerial.current)setLoading(false);}},[api,space,month]);
+  const switchTab=(next:string)=>{
+    setTab(next);
+    if(typeof window!=='undefined'){
+      const u=new URL(window.location.href);
+      u.searchParams.set('tab',next);
+      window.history.replaceState(null,'',u.pathname+u.search);
+      window.dispatchEvent(new CustomEvent('feardesk:review-tab',{detail:next}));
+    }
+  };
+  const selectMonth=(next:string)=>{
+    if(!next||next===month)return;
+    loadSerial.current++;setData(null);setMonth(next);setSelectedDate('');
+  };
   useEffect(()=>{let active=true;void (async()=>{
     const key=new URLSearchParams(window.location.hash.slice(1)).get('local');
     const sp=new URLSearchParams(window.location.search);
     const spaceParam=sp.get('space');
     const caseParam=sp.get('case');
-    if(spaceParam==='demo'||spaceParam==='live'){setSpace(spaceParam);if(spaceParam==='demo')setMonth('2026-08');}
-    if(caseParam){setSelected(caseParam);setTab('cases');}
+    const tabParam=sp.get('tab');
+    const monthParam=sp.get('month');
+    if(spaceParam==='demo'||spaceParam==='live'){setSpace(spaceParam);if(spaceParam==='demo'&&!monthParam)setMonth('2026-08');}
+    if(monthParam&&/^\d{4}-\d{2}$/.test(monthParam)){setMonth(monthParam);}
+    if(caseParam){setSelected(caseParam);switchTab('cases');}
+    else if(tabParam&&['cases','overview','monthly','imports'].includes(tabParam)){switchTab(tabParam);}
     if(key)window.history.replaceState(null,'',window.location.pathname+window.location.search);
     try{const r=await fetch('/api/review/v1/session',{method:key?'POST':'GET',credentials:'same-origin',headers:key?{'content-type':'application/json'}:{},body:key?JSON.stringify({capability:key}):undefined});const b=await r.json() as {data:{csrf:string};error?:{message?:string}};if(!r.ok)throw new Error(b.error?.message??'请确认本机 5191/18761 服务运行正常');if(active){setCsrf(b.data.csrf);setLocked(false);}}catch(e){if(active){setError(e instanceof Error?e.message:'连接失败');setLoading(false);}}
   })();return ()=>{active=false;};},[]);
@@ -54,7 +71,7 @@ export default function ReviewDesk(){
   const post=<T,>(path:string,payload:Record<string,unknown>)=>api<T>(`${space}/${path}`,{idempotency_key:crypto.randomUUID(),...payload});
   const current=data?.cases.find(c=>c.id===selected);const plan=current?(current.draft??current.plans.at(-1)?.plan):editor;
   const saved=current?.plans.at(-1);const original=current?.plans[0];
-  const choose=(c:Case)=>{setSelected(c.id);setEditor(null);setEvidence(null);setChecks({});setTab('cases');};
+  const choose=(c:Case)=>{setSelected(c.id);setEditor(null);setEvidence(null);setChecks({});switchTab('cases');};
   const create=()=>run(async()=>{if(!editor)return;const c=await post<Case>('cases',{plan:editor,signal_id:signalId});setSelected(c.id);setEditor(null);});
   const update=()=>run(async()=>{if(!current||!editor)return;await post(`cases/${current.id}/draft`,{expected_version:current.version,plan:editor,reason:revisionReason});setEditor(null);});
   const confirm=()=>run(async()=>{if(!current)return;await post(`cases/${current.id}/confirm`,{expected_version:current.version,checks});});
@@ -66,6 +83,15 @@ export default function ReviewDesk(){
   const fills=(data?.fills??[]).filter(f=>(!account||f.account===account)&&(!currency||f.currency===currency)&&(!market||f.market===market)&&(!selectedDate||f.trade_date.slice(0,10)===selectedDate));
   const rules=(data?.rules??[]).filter(r=>r.enabled&&plan&&Object.entries(r.conditions).every(([k,v])=>(plan.identity as Record<string,string>)[k]===v||plan[k]===v));
   const summaries=(result?.summary??[]).filter(s=>(!account||s.account===account)&&(!currency||s.currency===currency));
+  const availableMonths=(()=>{
+    const cur=currentShanghaiMonth();
+    const curY=Number(cur.slice(0,4)),curM=Number(cur.slice(5,7));
+    const map=new Map<string,string|undefined>();
+    for(let m=curM;m>=1;m--)map.set(`${curY}-${String(m).padStart(2,'0')}`,undefined);
+    for(const j of data?.jobs??[])map.set(j.month,j.status);
+    if(!map.has(month))map.set(month,undefined);
+    return [...map.entries()].sort((a,b)=>b[0].localeCompare(a[0])).map(([m,jobStatus])=>({month:m,jobStatus}));
+  })();
   const changeSpace=(next:'demo'|'live')=>{loadSerial.current++;setSpace(next);setData(null);setSelected(null);setEditor(null);setEvidence(null);setSignalId(null);setSelectedDate('');setAccount('');setCurrency('');setMarket('');setMonth(next==='demo'?'2026-08':currentShanghaiMonth());};
   const promoteToWatchRules=async(title:string,text:string)=>{
     if(!title.trim()||!text.trim())return;
@@ -81,7 +107,7 @@ export default function ReviewDesk(){
     {locked?<section className="review-panel"><h2>本机复盘入口尚未解锁</h2><p>使用项目内 <code>npm run review:local</code> 启动两服务，并从启动入口打开网页。会话仅在本机有效。</p><p>原始资料和私人数据库保留在本机。</p></section>:<>
     <section className="review-filters" aria-label="复盘筛选"><label>空间<select disabled={busy} value={space} onChange={e=>changeSpace(e.target.value as 'demo'|'live')}><option value="demo">示例 · 合成数据</option><option value="live">真实 · 本人资料</option></select></label><label>月份<input type="month" min="2026-01" disabled={busy} value={month} onChange={e=>{if(e.target.value){loadSerial.current++;setData(null);setMonth(e.target.value);setSelectedDate('');}}}/></label><label>账户<select value={account} onChange={e=>setAccount(e.target.value)}><option value="">全部</option>{[...new Set(data?.fills.map(f=>f.account))].map(x=><option key={x}>{x}</option>)}</select></label><label>币种<select value={currency} onChange={e=>setCurrency(e.target.value)}><option value="">全部原币</option>{[...new Set(data?.fills.map(f=>f.currency))].map(x=><option key={x}>{x}</option>)}</select></label><label>市场<select value={market} onChange={e=>setMarket(e.target.value)}><option value="">全部</option>{[...new Set(data?.fills.map(f=>f.market))].map(x=><option key={x}>{x}</option>)}</select></label></section>
     <div className="review-quality"><strong>{space==='demo'?'合成演练，不计入真实账本':'真实空间 · 资料不齐时保留缺口'}</strong><span>OpenD：{data?.capabilities.opend==='REACHABLE'?'本机可达':'本机未可达'} · 支持富途只读一键拉取</span><span>{report?`报告 ${result?.status} · 本人尚未审阅`:'尚无本月报告'}</span><span>未实现盈亏：未取得历史估值</span></div>
-    <nav className="review-tabs" aria-label="复盘分区">{[['cases','交易档案与复盘'],['overview','损益与日历'],['monthly','月度整体复盘'],['imports','富途同步与导入']].map(([id,label])=><button className={tab===id?'active':'secondary'} key={id} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+    <nav className="review-tabs" aria-label="复盘分区">{[['cases','交易档案与复盘'],['overview','损益与日历'],['monthly','月度整体复盘'],['imports','富途同步与导入']].map(([id,label])=><button className={tab===id?'active':'secondary'} key={id} onClick={()=>switchTab(id)}>{label}</button>)}</nav>
     {loading&&<p role="status">正在读取本机资料…</p>}
     {tab==='overview'&&<>
       <section className="review-panel"><div className="review-section-heading"><h2>{month} · 原币损益与费用</h2><button disabled={busy} onClick={()=>void run(async()=>{await post('reports',{month});})}>{report?'保存或复用报告版本':'生成本月草稿'}</button></div><p className="review-muted">金额基于已可核算的范围。费用发生月与平仓分摊月分开；缺费用不能算净盈亏。筛选只作用于下面的明细，顶部汇总按账户/币种的整月口径显示。</p>
@@ -118,8 +144,8 @@ export default function ReviewDesk(){
       </section>}
     </>}
     {tab==='monthly'&&<>
-      <MonthlyDiagnosisPanel month={month} diagnosis={buildMonthlyDiagnosis(data?.cases??[],data?.fills??[],result?.attribution??[])}/>
-      <section className="review-panel"><div className="review-section-heading"><h2>定时月度报告与历史版本</h2><button disabled={busy} onClick={()=>void run(async()=>{await post('tasks',{});setNotice('已排队，后台下一轮按月检查；内容未变化时复用旧报告。');})}>重新检查输入与漏跑</button></div><p>每月 3 日 09:00 北京时间自动生成上月报告。本机服务保持运行时关浏览器不影响任务；关机后在下次启动按月补跑。没有资料时生成草稿，不能视为核对完成。</p><table><thead><tr><th>月份</th><th>后台状态</th><th>尝试次数</th><th>错误</th></tr></thead><tbody>{data?.jobs.map(j=><tr key={j.month}><td><button className="review-link" onClick={()=>{setMonth(j.month);setTab('overview');}}>{j.month}</button></td><td>{labels[j.status]??j.status}</td><td>{j.attempts}</td><td>{j.error??'—'}</td></tr>)}</tbody></table><h3>{month} 报告版本</h3>{data?.report_versions.length?data.report_versions.map(r=><article key={r.id}><small>{r.recorded_at} · {r.status}</small><p className="review-hash">{r.id}</p><button className="secondary" onClick={()=>void run(async()=>{const saved=await api<Report>(`${space}/reports/${r.id}`);setData(x=>x?{...x,report:saved}:x);setTab('overview');setNotice('已读取保存版本。');},false)}>查看版本</button><button className="secondary" onClick={()=>void run(async()=>{await api(`${space}/reports/${r.id}/reproduce`);setNotice('保存输入与核算结果复算一致。');})}>验证复算</button><button className="secondary" onClick={()=>void run(async()=>{const saved=await api<Report>(`${space}/reports/${r.id}`);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'}));a.download=`review-${month}-${r.id.slice(0,8)}.json`;a.click();URL.revokeObjectURL(a.href);})}>导出同口径 JSON</button></article>):<p className="review-empty">本月尚未生成冻结报告版本。可前往「损益与日历」点击「生成本月草稿」。</p>}</section>
+      <MonthlyDiagnosisPanel month={month} availableMonths={availableMonths} onSelectMonth={selectMonth} onGenerateReport={()=>void run(async()=>{await post('reports',{month});setNotice(`已更新 ${month} 月度核算数据。`);})} hasReport={!!report} busy={busy} loading={loading} reportSummaries={summaries} diagnosis={buildMonthlyDiagnosis(data?.cases??[],data?.fills??[],result?.attribution??[])}/>
+      <section className="review-panel"><div className="review-section-heading"><h2>定时月度报告与历史版本</h2><button disabled={busy} onClick={()=>void run(async()=>{await post('tasks',{});setNotice('已排队，后台下一轮按月检查；内容未变化时复用旧报告。');})}>重新检查输入与漏跑</button></div><p>每月 3 日 09:00 北京时间自动生成上月报告。点击下方任意月份可直接在本页刷新该月复盘数据。</p><table><thead><tr><th>月份</th><th>后台状态</th><th>尝试次数</th><th>错误</th></tr></thead><tbody>{data?.jobs.map(j=><tr key={j.month}><td><button className="review-link" onClick={()=>selectMonth(j.month)}>{j.month}</button></td><td>{labels[j.status]??j.status}</td><td>{j.attempts}</td><td>{j.error??'—'}</td></tr>)}</tbody></table><h3>{month} 报告版本</h3>{data?.report_versions.length?data.report_versions.map(r=><article key={r.id}><small>{r.recorded_at} · {r.status}</small><p className="review-hash">{r.id}</p><button className="secondary" onClick={()=>void run(async()=>{const saved=await api<Report>(`${space}/reports/${r.id}`);setData(x=>x?{...x,report:saved}:x);switchTab('overview');setNotice('已读取保存版本。');},false)}>去损益日历查看</button><button className="secondary" onClick={()=>void run(async()=>{await api(`${space}/reports/${r.id}/reproduce`);setNotice('保存输入与核算结果复算一致。');})}>验证复算</button><button className="secondary" onClick={()=>void run(async()=>{const saved=await api<Report>(`${space}/reports/${r.id}`);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'}));a.download=`review-${month}-${r.id.slice(0,8)}.json`;a.click();URL.revokeObjectURL(a.href);})}>导出同口径 JSON</button></article>):<p className="review-empty">本月尚未生成冻结报告版本。可点击上方「一键核算本月盈亏」生成本月月报。</p>}</section>
     </>}
     {tab==='imports'&&<>
       <FutuSyncPanel space={space} month={month} csrf={csrf} onSynced={load}/>
