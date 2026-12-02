@@ -69,6 +69,12 @@ export interface AdvisorDraftPayload {
   signalSnapshot?: StockSignalPreview | null;
 }
 
+interface WatchlistOption {
+  symbol: string;
+  name?: string;
+  score: number | null;
+}
+
 export function OptionAdvisor({
   initialSymbol,
   watchRules,
@@ -81,6 +87,7 @@ export function OptionAdvisor({
   onSaveCase: (payload: AdvisorDraftPayload) => Promise<void>;
 }) {
   const [symbol, setSymbol] = useState((initialSymbol || "NVDA").toUpperCase());
+  const [watchlist, setWatchlist] = useState<WatchlistOption[]>([]);
   const [stock, setStock] = useState<StockSignalPreview | null>(null);
   const [loadingStock, setLoadingStock] = useState(false);
   const [stockError, setStockError] = useState("");
@@ -156,9 +163,33 @@ export function OptionAdvisor({
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchSignal(initialSymbol || "NVDA");
+      void fetch("/api/desk")
+        .then((r) => r.json())
+        .then((b: { data?: Array<{ symbol: string; name?: string; latest?: { score?: number | null } }> }) => {
+          const rows = (b.data ?? [])
+            .map((x) => ({
+              symbol: x.symbol,
+              name: x.name,
+              score: x.latest?.score ?? null,
+            }))
+            .sort((a, b2) => (b2.score ?? -1) - (a.score ?? -1));
+          setWatchlist(rows);
+        })
+        .catch(() => {});
     }, 0);
     return () => clearTimeout(timer);
   }, [initialSymbol, fetchSignal]);
+
+  const strikeQuickPicks = useMemo(
+    () => watchlist.filter((w) => (w.score ?? 0) >= 75).slice(0, 8),
+    [watchlist]
+  );
+
+  const selectStock = (nextSym: string) => {
+    const clean = nextSym.trim().toUpperCase();
+    setSymbol(clean);
+    void fetchSignal(clean);
+  };
 
   const decision = useMemo(
     () =>
@@ -290,15 +321,32 @@ export function OptionAdvisor({
               基于《S1 期权进阶课》决策树：读取 FearDesk 当日恐慌分、形态与财报窗口，开仓前先过三闸门
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {watchlist.length > 0 && (
+              <select
+                aria-label="从观察池选择股票"
+                value={watchlist.some((w) => w.symbol === symbol) ? symbol : ""}
+                onChange={(e) => {
+                  if (e.target.value) selectStock(e.target.value);
+                }}
+                className="h-11 max-w-[230px] rounded-lg border border-gray-300 bg-white px-2.5 text-sm font-medium text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              >
+                <option value="">从观察池选股 ({watchlist.length})…</option>
+                {watchlist.map((w) => (
+                  <option key={w.symbol} value={w.symbol}>
+                    {w.symbol} {w.score !== null ? `· ${w.score}分` : "· 预热"} {w.name ? `(${w.name.slice(0, 12)})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               value={symbol}
               onChange={(e) => setSymbol(e.target.value.toUpperCase())}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void fetchSignal(symbol);
               }}
-              placeholder="美股代码 如 NVDA"
-              className="h-11 w-32 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-900 uppercase dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              placeholder="或手输代码"
+              className="h-11 w-28 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-900 uppercase dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             />
             <button
               type="button"
@@ -311,6 +359,28 @@ export function OptionAdvisor({
             </button>
           </div>
         </div>
+
+        {strikeQuickPicks.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+              ⚾ 击球区快捷选股：
+            </span>
+            {strikeQuickPicks.map((w) => (
+              <button
+                key={w.symbol}
+                type="button"
+                onClick={() => selectStock(w.symbol)}
+                className={`min-h-8 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
+                  symbol === w.symbol
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+                }`}
+              >
+                {w.symbol} <span className="opacity-80">{w.score}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {stockError && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300">
@@ -379,7 +449,7 @@ export function OptionAdvisor({
           ].map((g) => (
             <label
               key={g.label}
-              className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-800 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-200"
+              className="!mb-0 flex min-h-11 cursor-pointer !flex-row items-center gap-2.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-800 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-200"
             >
               <input
                 type="checkbox"
@@ -515,15 +585,15 @@ export function OptionAdvisor({
             <span className="font-semibold text-blue-800 dark:text-blue-300">
               Sell Put / Wheel 三底线：
             </span>
-            <label className="inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
+            <label className="!mb-0 !flex-row inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
               <input type="checkbox" checked={cspUnderstand} onChange={(e) => setCspUnderstand(e.target.checked)} />
               看得懂基本面
             </label>
-            <label className="inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
+            <label className="!mb-0 !flex-row inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
               <input type="checkbox" checked={cspCashSecured} onChange={(e) => setCspCashSecured(e.target.checked)} />
               全额现金担保
             </label>
-            <label className="inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
+            <label className="!mb-0 !flex-row inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
               <input type="checkbox" checked={cspTrulyCheap} onChange={(e) => setCspTrulyCheap(e.target.checked)} />
               真心觉得便宜愿接货
             </label>
@@ -535,15 +605,15 @@ export function OptionAdvisor({
             <span className="font-semibold text-blue-800 dark:text-blue-300">
               Covered Call 三条件：
             </span>
-            <label className="inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
+            <label className="!mb-0 !flex-row inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
               <input type="checkbox" checked={ccIvHigh} onChange={(e) => setCcIvHigh(e.target.checked)} />
               IV 百分位偏高
             </label>
-            <label className="inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
+            <label className="!mb-0 !flex-row inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
               <input type="checkbox" checked={ccNoBigRally} onChange={(e) => setCcNoBigRally(e.target.checked)} />
               短期不指望大涨
             </label>
-            <label className="inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
+            <label className="!mb-0 !flex-row inline-flex items-center gap-1.5 text-gray-800 dark:text-gray-200">
               <input type="checkbox" checked={ccAcceptAssign} onChange={(e) => setCcAcceptAssign(e.target.checked)} />
               接受按行权价止盈
             </label>
@@ -754,7 +824,7 @@ export function OptionAdvisor({
               {enabledRules.map((r) => (
                 <label
                   key={r.id}
-                  className="flex cursor-pointer items-start gap-2 rounded-md p-1.5 text-xs text-gray-800 hover:bg-white dark:text-gray-200 dark:hover:bg-gray-800"
+                  className="!mb-0 !flex-row flex cursor-pointer items-start gap-2 rounded-md p-1.5 text-xs text-gray-800 hover:bg-white dark:text-gray-200 dark:hover:bg-gray-800"
                 >
                   <input
                     type="checkbox"
