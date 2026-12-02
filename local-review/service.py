@@ -75,6 +75,40 @@ def create_app(root,token,port=18761,scheduled=False):
         from review.connector import doctor
         state=doctor()
         return {'data':{'version':'1.0','spaces':['demo','live'],'opend':state,'scheduled':scheduled,'orders':False,'worker':worker_status}}
+    @app.get('/api/review/v1/live/broker/doctor')
+    def broker_doctor():
+        from review.connector import doctor
+        return {'data':doctor()}
+    @app.post('/api/review/v1/live/broker/accounts')
+    async def broker_accounts(req:Request):
+        b=await body(req,['market','port'])
+        market=str(b.get('market','US')).upper()
+        if market not in ('US','HK'):fail('INVALID_MARKET','仅支持 US 或 HK 市场',422)
+        port=int(b.get('port',11111))
+        from review.connector import query
+        with database(root,'live') as s:
+            try:return {'data':query(s.root,'accounts',market=market,port=port)}
+            except ReviewError as exc:fail(exc.code,exc.message,422)
+    @app.post('/api/review/v1/live/broker/sync')
+    async def broker_sync(req:Request):
+        b=await body(req,['account','month','market','port'])
+        account=str(b.get('account','')).strip()
+        month=str(b.get('month','')).strip()
+        market=str(b.get('market','US')).upper()
+        port=int(b.get('port',11111))
+        if not account:fail('ACCOUNT_REQUIRED','请先读取并选择富途账户',422)
+        if market not in ('US','HK'):fail('INVALID_MARKET','仅支持 US 或 HK 市场',422)
+        try:
+            from review.common import month_bounds
+            month_bounds(month)
+        except ValueError:fail('INVALID_MONTH','月份应为 YYYY-MM',422)
+        from review.sync import sync_month
+        with lock,database(root,'live') as s:
+            try:
+                res=sync_month(s,account,month,market=market,port=port)
+                with s.db:invalidate(s)
+                return {'data':res}
+            except ReviewError as exc:fail(exc.code,exc.message,422)
     async def body(req,allowed):
         try:value=await req.json()
         except Exception:fail('INVALID_JSON','请求JSON无效',422)

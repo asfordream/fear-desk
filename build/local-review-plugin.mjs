@@ -46,12 +46,13 @@ export function createReviewMiddleware(config) {
     if (!['GET','POST'].includes(req.method)) return error(res, 405, 'METHOD_NOT_ALLOWED', '操作方式不支持');
     if (req.method !== 'GET' && (req.headers.origin !== origin || !equal(req.headers['x-review-csrf'], csrf))) return error(res, 403, 'CSRF_REQUIRED', '请刷新本机页面后重试');
     // Fixed namespace and target. Never forward user credentials/headers to Python.
-    if (!/^\/api\/review\/v1\/(health|(?:demo|live)\/(?:overview|signals|cases|rules|watch-rules|reports|evidence|imports|documents|fill-patches|resolutions|groups|tasks|demo)(?:\/[a-zA-Z0-9_-]+){0,3})$/.test(path)) return error(res, 404, 'NOT_FOUND', '接口不存在');
+    if (!/^\/api\/review\/v1\/(health|live\/broker\/(?:doctor|accounts|sync)|(?:demo|live)\/(?:overview|signals|cases|rules|watch-rules|reports|evidence|imports|documents|fill-patches|resolutions|groups|tasks|demo)(?:\/[a-zA-Z0-9_-]+){0,3})$/.test(path)) return error(res, 404, 'NOT_FOUND', '接口不存在');
     try {
       const payload = req.method === 'GET' ? undefined : await body(req);
+      const timeoutMs = path.startsWith('/api/review/v1/live/broker/') ? 65_000 : 30_000;
       const response = await fetch(target + req.url, {
         method: req.method, headers: { authorization: `Bearer ${serviceToken}`, 'content-type': 'application/json' },
-        body: payload, signal: AbortSignal.timeout(30_000), redirect: 'error',
+        body: payload, signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
       });
       reply(res, response.status, await response.json());
     } catch (e) { error(res, e.message === 'TOO_LARGE' ? 413 : 503, e.message === 'TOO_LARGE' ? 'TOO_LARGE' : 'PRIVATE_SERVICE_UNAVAILABLE', e.message === 'TOO_LARGE' ? '请求超过2MB' : '私人核算服务暂不可用；请检查本机入口'); }
